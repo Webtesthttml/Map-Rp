@@ -2740,7 +2740,7 @@ body.screenshot-mode :is(#dock,#client-bar){display:none!important}
 <button id="clean-chip" class="glass" hidden onclick="cleanCircles()"></button>
 <div id="fx-banner" role="status"></div>
 <div id="play-block" hidden><div class="glass flex"><span id="play-text"></span><button class="wide-btn" style="width:auto;margin:0" onclick="stopReplay()">Stop</button></div></div>
-<div id="client-bar" class="glass"><span id="client-text"></span><button class="wide-btn" style="width:auto;margin:0" onclick="showChronicle()">Kronologi</button><button class="wide-btn" style="width:auto;margin:0" onclick="refresh()">Segarkan</button><button class="wide-btn" style="width:auto;margin:0" onclick="leaveClient()">Keluar</button></div>
+<div id="client-bar" class="glass"><span id="client-text"></span><button class="wide-btn" style="width:auto;margin:0" onclick="showChronicle()">Kronologi</button><button class="wide-btn" style="width:auto;margin:0" onclick="memberReplay()">Ulangi</button><button class="wide-btn" style="width:auto;margin:0" onclick="refresh()">Segarkan</button><button class="wide-btn" style="width:auto;margin:0" onclick="leaveClient()">Keluar</button></div>
 <div id="modal-chronicle" class="modal-backdrop is-closed" onclick="backdropClose(event,'modal-chronicle')">
   <div class="glass rounded-2xl max-w-sm w-full p-4 text-xs"><div class="flex justify-between items-center mb-2"><b class="text-amber-400 text-base">Kronologi</b><button class="px-3 py-1 rounded-lg bg-slate-800" onclick="closeModal('modal-chronicle')">Tutup</button></div>
     <div id="chronicle-list" class="overflow-y-auto" style="max-height:60vh"></div></div>
@@ -3034,7 +3034,7 @@ async function startHost(resume){
   });
   me.on('disconnected',()=>setTimeout(()=>{ if (peer===me && !me.destroyed) me.reconnect(); },2000));
   me.on('error',e=>{
-    if (e.type==='unavailable-id' && peer===me) { me.destroy(); peer=null; return setTimeout(()=>startHost(room),4000); }
+    if (e.type==='unavailable-id' && peer===me) { if (!window.toldBusy) { window.toldBusy=true; toast('Admin lain sedang siaran. Perubahanmu belum sampai ke member.','warn'); } me.destroy(); peer=null; return setTimeout(()=>startHost(room),4000); }
     toast('Siaran bermasalah: '+e.type,'error');
   });
 }
@@ -3069,7 +3069,7 @@ function connect(){
   me.on('open',()=>{ if (n!==joinTry) return; const c=hostConn=me.connect('atlasrp-'+room,{reliable:true});
     c.on('data',m=>{ if (n===joinTry) onHost(m); });
     c.on('close',()=>{ if (n===joinTry) { $('client-text').textContent='Terputus, mencoba menyambung lagi...'; lastHeard=0; } }); });
-  me.on('error',()=>{ if (n===joinTry) $('client-text').textContent=`Belum tersambung ke ${room}. Mencoba lagi...`; });
+  me.on('error',()=>{ if (n===joinTry) $('client-text').textContent='Admin sedang offline. Ini peta terakhir, mencoba menyambung lagi...'; });
 }
 function refresh(){ if (hostConn?.open) hostConn.send({t:'full'}); else connect(); }
 setInterval(()=>{
@@ -3963,7 +3963,7 @@ async function publishFile(){
   try {
     const r=await fetch(location.href.split(/[?#]/)[0]+'?t='+Date.now(),{cache:'no-store'}); if (!r.ok) throw new Error('halaman admin tidak terbaca');
     const src=await r.text(), data=await lightBackup({format:'atlas-rp-full',state,cityGeo});
-    const json=JSON.stringify({state:data.state}).replace(/</g,'\\u003c');
+    const json=JSON.stringify({state:data.state,history:await packHistory()}).replace(/</g,'\\u003c');
     const end=src.lastIndexOf('</body>');
     const page=(src.slice(0,end)+'<script type="application/json" id="peta-data">'+json+'<\/script>\n'+src.slice(end)).replace('<head>','<head><script>window.MEMBER=true<\/script>');
     const blob=new Blob([page],{type:'text/html'}), a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='index.html';
@@ -3997,9 +3997,107 @@ if (VIEW) {
   refresh=function(){ location.replace(location.pathname+'?lihat&t='+Date.now()); };
   window.addEventListener('load',()=>{
     document.body.classList.add('client'); $('client-text').textContent='Memuat peta...';
-    const wait=setInterval(()=>{ if (!$('loading-overlay').classList.contains('hidden') && !Object.keys(state.countries).length) return; clearInterval(wait); showShared(); },600);
+    const wait=setInterval(()=>{ if (!$('loading-overlay').classList.contains('hidden') && !Object.keys(state.countries).length) return; clearInterval(wait); showShared().then(()=>{ if (AUTO) joinRoom(FIXED); }); },600);
   });
 }
+</script>
+<script>
+/* ===== siaran otomatis: kode tetap dari alamat situs, tanpa ketik kode dan tanpa unggah tiap ubah ===== */
+const AUTO=/^https?:$/.test(location.protocol) && !new URLSearchParams(location.search).has('room');
+const FIXED=(()=>{ let h=2166136261, out=''; const seed=location.host+location.pathname.replace(/[^/]*$/,'');
+  for (let i=0;i<6;i++) { for (const ch of seed+i) h=Math.imul(h^ch.charCodeAt(0),16777619)>>>0; out+='abcdefghjkmnpqrstuvwxyz23456789'[h%31]; }
+  return out; })();
+if (AUTO && !VIEW && /\/admin(\.html)?$/.test(location.pathname)) {
+  sessionStorage.setItem(ROOM_KEY,FIXED); /* dipakai saat halaman selesai dimuat */
+  const manual=startHost;
+  startHost=async function(code){ await manual(code||FIXED); if (!code) openNet(); };
+}
+</script>
+<script>
+/* ===== riwayat lama: pulihkan dari file besar, ikutkan ke file member ===== */
+/* baca titik progres satu per satu supaya file ratusan MB tidak dimuat sekaligus */
+async function* cpItems(file){
+  const mark=new TextEncoder().encode(',"checkpoints":['), step=4*1024*1024; let start=-1;
+  for (let at=0; at<file.size && start<0; at+=step) {
+    const b=new Uint8Array(await file.slice(at,at+step+mark.length).arrayBuffer());
+    for (let i=b.indexOf(44); i>=0 && i<=b.length-mark.length; i=b.indexOf(44,i+1)) if (mark.every((v,k)=>b[i+k]===v)) { start=at+i+mark.length; break; }
+  }
+  if (start<0) return;
+  let depth=0, str=false, skip=false, parts=[];
+  for (let at=start; at<file.size; at+=step) {
+    const buf=new Uint8Array(await file.slice(at,at+step).arrayBuffer()); let from=depth?0:-1;
+    for (let i=0;i<buf.length;i++) {
+      const ch=buf[i];
+      if (str) { if (skip) skip=false; else if (ch===92) skip=true; else if (ch===34) str=false; continue; }
+      if (ch===34) str=true;
+      else if (ch===123||ch===91) { if (!depth) from=i; depth++; }
+      else if (ch===125||ch===93) { if (!depth) return; if (!--depth) { parts.push(buf.subarray(from,i+1)); yield JSON.parse(await new Blob(parts).text()); parts=[]; from=-1; } }
+    }
+    if (from>=0) parts.push(buf.slice(from));
+  }
+}
+async function importHistory(file){
+  if (locked()) return 0;
+  await cpReady; const small=new Map(); let n=0;
+  for await (const {meta,data} of cpItems(file)) {
+    for (const c of Object.values(data.state.countries)) if (c.flag) { if (!small.has(c.flag)) small.set(c.flag,await shrinkImage(c.flag,640)); c.flag=small.get(c.flag); }
+    cpMeta=cpMeta.filter(m=>m.id!==meta.id); cpMeta.push(meta); cpMem.set(meta.id,data);
+    if (cpDb) { const t=cpDb.transaction(['meta','data'],'readwrite'); t.objectStore('meta').put(meta); t.objectStore('data').put(data,meta.id);
+      await new Promise(ok=>{ t.oncomplete=()=>{ cpMem.delete(meta.id); ok(); }; t.onabort=t.onerror=ok; }); }
+    toast(`Riwayat dipulihkan: ${++n} titik...`);
+  }
+  cpMeta.sort((a,b)=>a.id-b.id); if (leftTab==='riwayat') renderLeftDrawer();
+  return n;
+}
+function pickHistory(){
+  const i=document.createElement('input'); i.type='file'; i.accept='.json,application/json';
+  i.onchange=()=>{ const f=i.files[0]; if (!f) return; toast('Membaca riwayat, jangan tutup halaman...');
+    importHistory(f).then(n=>toast(n?`${n} titik progres dipulihkan. Lihat tab Riwayat.`:'File itu tidak berisi titik progres. Pakai file yang 200 MB.',n?'success':'warn')).catch(e=>{ console.warn(e); toast('Gagal membaca riwayat: '+e.message,'error'); }); };
+  i.click();
+}
+/* bentuk, bendera, negara, dan kota yang sama hanya disimpan sekali */
+async function packHistory(maxBytes=18e6){
+  await cpReady; const loaded=[];
+  for (const m of cpMeta) { const d=await cpLoad(m.id); if (d) loaded.push({m,s:d.state}); }
+  const small=new Map();
+  for (const {s} of loaded) for (const c of Object.values(s.countries)) if (c.flag && !small.has(c.flag)) small.set(c.flag,await shrinkImage(c.flag,640));
+  for (let first=0; first<loaded.length; first++) {
+    const pools={geo:new Map(),flag:new Map(),country:new Map(),city:new Map()};
+    const id=(pool,text)=>{ if (!pool.has(text)) pool.set(text,pool.size); return pool.get(text); };
+    const frames=loaded.slice(first).map(({m,s})=>{ const {countries,cities,logs,...o}=s;
+      return { l:m.label, d:m.date, o,
+        c:Object.values(countries).map(c=>id(pools.country,JSON.stringify({...c,geojson:c.geojson?id(pools.geo,JSON.stringify(c.geojson)):null,flag:c.flag?id(pools.flag,small.get(c.flag)):null}))),
+        t:cities.map(t=>id(pools.city,JSON.stringify(t))) }; });
+    const out={frames,geo:[...pools.geo.keys()],flag:[...pools.flag.keys()],country:[...pools.country.keys()],city:[...pools.city.keys()]};
+    if (JSON.stringify(out).length<=maxBytes) return out;
+  }
+  return null;
+}
+/* ---- di sisi member ---- */
+let memberPlaying=false, held=[];
+const applyNow=applyPacket;
+applyPacket=function(p){ memberPlaying ? held.push(p) : applyNow(p); };
+async function memberReplay(){
+  if (memberPlaying) { memberPlaying=false; return; }
+  const h=embedded(document)?.history; if (!h?.frames.length) return toast('Belum ada riwayat yang diterbitkan.','warn');
+  const live=state, text=$('client-text').textContent; memberPlaying=true;
+  try {
+    for (let i=0;i<h.frames.length && memberPlaying;i++) {
+      const f=h.frames[i], changed=f.c.map(k=>{ const c=JSON.parse(h.country[k]); c.geojson=c.geojson===null?null:JSON.parse(h.geo[c.geojson]); if (c.flag!==null) c.flag=h.flag[c.flag]; return c; });
+      applyNow({full:true,ids:changed.map(c=>c.id),changed,cities:f.t.map(k=>JSON.parse(h.city[k])),other:{...f.o,logs:live.logs}});
+      $('client-text').textContent=`${i+1}/${h.frames.length} ${f.d}: ${f.l}`;
+      await sleep(2000);
+    }
+  } finally {
+    memberPlaying=false; state=live; memoVal=null; ownerSig=[]; ownerCache=new Map(); renderAll();
+    $('client-text').textContent=text; held.splice(0).forEach(applyNow);
+  }
+}
+const drawer6=renderLeftDrawer;
+renderLeftDrawer=function(){
+  drawer6(); if (leftTab!=='alat') return;
+  $('left-drawer-body').insertAdjacentHTML('beforeend','<button class="wide-btn" onclick="pickHistory()">Pulihkan riwayat dari file lama</button>');
+};
 </script>
 </body>
 </html>
