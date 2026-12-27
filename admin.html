@@ -2582,7 +2582,7 @@ findCityByName=function(q){
 </script>
 <script>
 /* ===== BENDERA WILAYAH (default tetap warna polos) ===== */
-const hasFlag = c => !!c && /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(c.flag || '');
+const hasFlag = c => !!c && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(c.flag || '');
 // pemilik bendera: merdeka = diri sendiri, jajahan/boneka = negara induk
 const flagSource = c => !c ? null : c.status === 'merdeka' ? c : state.countries[c.overlordId];
 const showsFlag = c => hasFlag(flagSource(c));
