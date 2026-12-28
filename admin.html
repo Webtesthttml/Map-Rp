@@ -27,11 +27,16 @@
   </script>
 
   <!-- Pinned CDN Libraries -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'" />
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>window.L||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"><\/script>')</script>
+  <script>window.L||document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"><\/script>')</script>
   <!-- Turf.js v6.5.0 (uses two-arg turf.difference(a,b) / turf.union(a,b)) -->
   <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
+  <script>window.turf||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/Turf.js/6.5.0/turf.min.js"><\/script>')</script>
+  <script>window.turf||document.write('<script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"><\/script>')</script>
   <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+  <script>window.topojson||document.write('<script src="https://unpkg.com/topojson-client@3.1.0/dist/topojson-client.min.js"><\/script>')</script>
 
   <style>
     :root {
@@ -3382,7 +3387,8 @@ window.addEventListener('load',function(){
   if (window.L && window.turf && window.topojson) return;
   var d=document.createElement('div'); d.id='no-lib';
   d.style.cssText='position:fixed;inset:0;z-index:99999;background:#0b1120;color:#f1f5f9;padding:32px 24px;font:16px/1.6 sans-serif;overflow:auto';
-  d.innerHTML='<h2 style="color:#fbbf24">Peta tidak bisa dimuat di sini</h2><p>Bagian online peta (dan siaran client) gagal diambil. Penampil file di WhatsApp biasanya memblokirnya.</p><p><b>Buka lewat browser Chrome</b> dengan internet aktif, atau minta link web-nya ke host.</p><button onclick="location.reload()" style="padding:12px 20px;font-size:16px">Coba lagi</button>';
+  var missing=['L','turf','topojson'].filter(function(n){ return !window[n]; }).join(', ');
+  d.innerHTML='<h2 style="color:#fbbf24">Peta belum berhasil dimuat</h2><p>Sebagian komponen peta gagal diunduh ('+missing+'). Coba berurutan:</p><ol><li>Tekan <b>Coba lagi</b>.</li><li>Ganti jaringan (Wi-Fi ke data seluler, atau sebaliknya).</li><li>Matikan pemblokir iklan, VPN, penghemat data, atau DNS pribadi.</li><li>Perbarui Chrome.</li></ol><button onclick="location.reload()" style="padding:12px 20px;font-size:16px;border:1px solid #fbbf24;border-radius:10px;background:none;color:#fde68a">Coba lagi</button>';
   document.body.appendChild(d);
 });
 </script>
