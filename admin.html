@@ -3143,7 +3143,7 @@ const EXTRA=[
  [/^daftar\s+negara$/i,'daftar negara','Semua negara di peta',()=>list(byName().map(x=>['info '+x.name,x.status])),1],
  [/^gabung(?:kan)?\s+(.+?)\s+dan\s+(.+?)\s+(?:jadi|menjadi)\s+(.+)$/i,'gabung [A] dan [B] jadi [Nama]','Unifikasi dua negara',m=>{const a=C(m[1]),b=C(m[2]); if(a&&b&&a!==b&&annexCountry(a.id,b.id)) renameCountry(a.id,m[3].trim());}],
  [/^(.+?)\s+rebut\s+ibukota\s+(.+)$/i,'[Negara] rebut ibukota [Target]','Target runtuh seluruhnya',m=>{const a=C(m[1]),d=C(m[2]); if(!a||!d)return; prepCities(); d.capitalId&&a!==d?executeCityCapture(d.capitalId,a.id):toast(`Ibukota ${d.name} belum ada.`,'warn');}],
- [/^(.+?)\s+rebut\s+semua\s+kota\s+(.+)$/i,'[Negara] rebut semua kota [Target]','Semua kota pindah pemilik',m=>{const a=C(m[1]),d=C(m[2]); if(!a||!d||a===d)return; pushUndo(); state.cities.forEach(t=>{if(t.ownerId===d.id)t.ownerId=a.id;}); addLog(`${a.name} merebut semua kota ${d.name}.`); renderAll(); scheduleSave(); repairTerritory(true); announce({geo:d.geojson,from:originOf(a),color:a.color,label:`${a.name} menduduki kota-kota ${d.name}`});}],
+ [/^(.+?)\s+rebut\s+semua\s+kota\s+(.+)$/i,'[Negara] rebut semua kota [Target]','Semua kota pindah pemilik',m=>{const a=C(m[1]),d=C(m[2]); if(!a||!d||a===d)return; pushUndo(); state.cities.forEach(t=>{if(t.ownerId===d.id)t.ownerId=a.id;}); addLog(`${a.name} merebut semua kota ${d.name}.`); renderAll(); scheduleSave(); announce({geo:d.geojson,from:originOf(a),color:a.color,label:`${a.name} menduduki kota-kota ${d.name}`});}],
  [/^jadikan\s+semua\s+jajahan\s+(.+?)\s+(boneka|jajahan)$/i,'jadikan semua jajahan [A] boneka','Ubah status massal',m=>{const c=C(m[1]); if(!c)return; pushUndo(); coloniesOf(c.id).forEach(x=>x.status=m[2].toLowerCase()); renderAll(); scheduleSave();}],
  [/^(?:simpan|tandai)\s+titik(?:\s+(.+))?$/i,'simpan titik [Nama]','Buat titik progres',m=>checkpoint(m[1]||'Titik manual').then(()=>toast('Titik disimpan.','success'))],
  [/^daftar\s+titik$/i,'daftar titik','Lihat titik progres',()=>{ switchLeftTab('riwayat'); if($('left-drawer').classList.contains('is-closed')) toggleLeftDrawer(); }],
@@ -4078,7 +4078,7 @@ function pickHistory(){
 /* bentuk, bendera, negara, dan kota yang sama hanya disimpan sekali */
 async function packHistory(maxBytes=18e6){
   await cpReady; const loaded=[];
-  for (const m of cpMeta) { const d=await cpLoad(m.id); if (d) loaded.push({m,s:d.state}); }
+  for (const m of cpMeta.slice(-15)) { const d=await cpLoad(m.id); if (d) loaded.push({m,s:d.state}); }
   const small=new Map();
   for (const {s} of loaded) for (const c of Object.values(s.countries)) if (c.flag && !small.has(c.flag)) small.set(c.flag,await shrinkImage(c.flag,640));
   for (let first=0; first<loaded.length; first++) {
@@ -4193,14 +4193,6 @@ async function repairTerritory(quietMode){
   if (moved) { memoVal=null; ownerSig=[]; ownerCache=new Map(); renderAll(); scheduleSave(); }
   if (!quietMode) toast(moved?`${moved} wilayah disamakan dengan pemiliknya.${missed?` ${missed} belum bisa dimuat.`:''}`:(missed?`${missed} wilayah belum bisa dimuat, coba lagi.`:'Semua wilayah sudah sesuai pemiliknya.'),missed?'warn':'success');
 }
-const cap4=executeCityCapture;
-executeCityCapture=async function(cityId,attId){
-  const t=state.cities.find(x=>x.id===cityId), collapse=state.countries[t?.ownerId]?.capitalId===cityId;
-  await cap4(cityId,attId);
-  if (!t||locked()||collapse||t.ownerId!==attId) return;
-  const u=t.unit?units[t.unit]:unitAt(t.lat,t.lng);
-  if (u && moveProvince(u,attId)) { renderAll(); scheduleSave(); }
-};
 const drawer7=renderLeftDrawer;
 renderLeftDrawer=function(){
   drawer7(); if (leftTab!=='alat') return;
@@ -4244,10 +4236,10 @@ async function remoteData(){
   if (!r.ok) throw new Error('GitHub menolak ('+r.status+')');
   return embedded(new DOMParser().parseFromString(await r.text(),'text/html'));
 }
-async function buildPage(stamp){
+async function buildPage(stamp,oldHistory){
   const r=await fetch(location.href.split(/[?#]/)[0]+'?t='+stamp,{cache:'no-store'}); if (!r.ok) throw new Error('halaman admin tidak terbaca');
   const src=await r.text(), data=await lightBackup({format:'atlas-rp-full',state,cityGeo});
-  const json=JSON.stringify({stamp,state:data.state,history:await packHistory()}).replace(/</g,'\\u003c'), end=src.lastIndexOf('</body>');
+  const json=JSON.stringify({stamp,state:data.state,history:oldHistory||await packHistory()}).replace(/</g,'\\u003c'), end=src.lastIndexOf('</body>');
   return new Blob([(src.slice(0,end)+'<script type="application/json" id="peta-data">'+json+'<\/script>\n'+src.slice(end)).replace('<head>','<head><script>window.MEMBER=true<\/script>')]);
 }
 const base64=blob=>new Promise((ok,no)=>{ const f=new FileReader(); f.onload=()=>ok(f.result.split(',')[1]); f.onerror=no; f.readAsDataURL(blob); });
@@ -4261,7 +4253,7 @@ async function publishAll(auto){
     step('Menyimpan...'); ensureCapitals(); await saveNow();
     step('Mengecek...'); const remote=await remoteData();
     if (remote?.stamp && String(remote.stamp)!==localStorage.getItem(STAMP_KEY) && (auto===true || !confirm('Ada terbitan lain yang belum kamu ambil. Timpa dengan petamu?'))) { if (auto===true) toast('Belum terbit otomatis: ada terbitan admin lain. Ambil peta terbaru dulu.','warn'); return; }
-    step('Menyiapkan...'); const stamp=Date.now(), page=await buildPage(stamp);
+    step('Menyiapkan...'); const stamp=Date.now(), page=await buildPage(stamp,auto===true?remote?.history:null);
     step('Mengunggah...');
     const meta=await gh('GET','application/vnd.github+json'), sha=meta.ok?(await meta.json()).sha:undefined;
     const put=await gh('PUT','application/vnd.github+json',JSON.stringify({message:'Perbarui peta',content:await base64(page),sha}));
@@ -4306,16 +4298,17 @@ window.addEventListener('load',()=>{
 let ownGroup=null, ownRenderer=null, ownItems=[];
 const ownAsked=new Set();
 function ownMismatch(){
-  const out=new Map(), idx=countryIndex(), need=[];
+  const out=new Map(), idx=countryIndex(), need=[], view=map.getBounds().pad(.3);
   for (const t of state.cities) {
-    if (!state.countries[t.ownerId]) continue;
-    const u=t.unit?units[t.unit]:unitAt(t.lat,t.lng);
+    if (!state.countries[t.ownerId] || !t.unit) continue;
+    const u=units[t.unit];
+    if (!view.contains([t.lat,t.lng])) continue;
     if (!u) { /* provinsinya belum dimuat: muat kalau tampaknya tidak cocok */
       const c=state.countries[t.ownerId];
       if ((!holds(c,t.lng,t.lat) || idx.some(x=>x.c!==c&&holds(x.c,t.lng,t.lat))) && !ownAsked.has(t.id)) need.push(t);
       continue; }
     const saved=savedFor(u), owner=saved?.ownerId;
-    if (owner && state.countries[owner] && ownerAt(u,idx)!==owner) out.set(u.key,{u,owner});
+    if (owner && state.countries[owner] && cachedOwner(u,idx)!==owner) out.set(u.key,{u,owner});
   }
   return {items:[...out.values()],need};
 }
@@ -4333,11 +4326,11 @@ function drawOwners(){
       if (near) { const o=near.path.flagBounds; near.path.flagBounds=L.latLngBounds(o.getSouthWest(),o.getNorthEast()).extend(box); fill=`url(#${near.id})`; it.pattern=near.id; }
       else { const id=`flag-${c.id}-own-${it.u.key}`.replace(/[^\w-]/g,'_'); fill=`url(#${id})`; fresh.set(id,{id,country:c,box}); it.pattern=id; }
     }
-    L.geoJSON(it.u.f,{pane:'ownPane',renderer:ownRenderer,interactive:false,style:{stroke:false,fillColor:fill,fillOpacity:.95}}).addTo(ownGroup)
+    L.geoJSON(it.u.slim||(it.u.slim=slimZone(it.u.f)),{pane:'ownPane',renderer:ownRenderer,interactive:false,style:{stroke:false,fillColor:fill,fillOpacity:.95}}).addTo(ownGroup)
       .eachLayer(path=>{ const f=fresh.get(it.pattern); if (f && !f.path) { path.flagBounds=f.box; f.path=path; flagPaths.push({id:f.id,country:f.country,path,own:true}); } });
   });
   placeFlags();
-  if (need.length) { need.forEach(t=>ownAsked.add(t.id)); Promise.all(need.map(t=>unitsFor(turf.point([t.lng,t.lat])))).then(()=>renderCountries()); }
+  if (need.length) { need.splice(4); need.forEach(t=>ownAsked.add(t.id)); Promise.all(need.map(t=>unitsFor(turf.point([t.lng,t.lat])))).then(()=>renderCountries()); }
 }
 /* daratan yang sama = jarak pusatnya tidak terlalu jauh */
 function holdsNear(path,u){ const p=path.flagBounds.getCenter(); return kmBetween([p.lng,p.lat],[u.lng,u.lat])<1200; }
@@ -4347,6 +4340,7 @@ window.addEventListener('load',()=>{
   map.createPane('ownPane').style.cssText='z-index:415;pointer-events:none';
   ownRenderer=L.svg({pane:'ownPane',padding:.5}); ownGroup=L.layerGroup().addTo(map);
   countryRenderer.on('update',placeFlags);
+  let moved=null; map.on('moveend',()=>{ clearTimeout(moved); moved=setTimeout(renderCountries,400); });
 });
 </script>
 <script>
