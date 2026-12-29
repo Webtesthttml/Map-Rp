@@ -4253,14 +4253,14 @@ async function buildPage(stamp){
 const base64=blob=>new Promise((ok,no)=>{ const f=new FileReader(); f.onload=()=>ok(f.result.split(',')[1]); f.onerror=no; f.readAsDataURL(blob); });
 let publishing=false;
 function step(text){ $('btn-publish').querySelector('span').textContent=text; }
-async function publishAll(){
+async function publishAll(auto){
   if (publishing||locked()) return;
   if (!localStorage.getItem(TOKEN_KEY)) return openModal('modal-token');
   publishing=true; $('btn-publish').disabled=true;
   try {
     step('Menyimpan...'); ensureCapitals(); await saveNow();
     step('Mengecek...'); const remote=await remoteData();
-    if (remote?.stamp && String(remote.stamp)!==localStorage.getItem(STAMP_KEY) && !confirm('Ada terbitan lain yang belum kamu ambil. Timpa dengan petamu?')) return;
+    if (remote?.stamp && String(remote.stamp)!==localStorage.getItem(STAMP_KEY) && (auto===true || !confirm('Ada terbitan lain yang belum kamu ambil. Timpa dengan petamu?'))) { if (auto===true) toast('Belum terbit otomatis: ada terbitan admin lain. Ambil peta terbaru dulu.','warn'); return; }
     step('Menyiapkan...'); const stamp=Date.now(), page=await buildPage(stamp);
     step('Mengunggah...');
     const meta=await gh('GET','application/vnd.github+json'), sha=meta.ok?(await meta.json()).sha:undefined;
@@ -4348,6 +4348,23 @@ window.addEventListener('load',()=>{
   ownRenderer=L.svg({pane:'ownPane',padding:.5}); ownGroup=L.layerGroup().addTo(map);
   countryRenderer.on('update',placeFlags);
 });
+</script>
+<script>
+/* ===== terbit otomatis: tunggu jeda setelah perubahan, maksimal sekali per 6 menit ===== */
+let autoTimer=null, AUTO_WAIT=45000, AUTO_GAP=360000, lastAuto=0;
+function planPublish(){
+  if (!IS_ADMIN || !localStorage.getItem(TOKEN_KEY)) return;
+  clearTimeout(autoTimer);
+  autoTimer=setTimeout(async()=>{
+    if (locked() || publishing) return planPublish();
+    if (sigOf()===localStorage.getItem(SIG_KEY)) return;
+    lastAuto=Date.now(); await publishAll(true);
+  },Math.max(AUTO_WAIT,lastAuto+AUTO_GAP-Date.now()));
+}
+const saveBeforeAuto=scheduleSave;
+scheduleSave=function(){ saveBeforeAuto(); if (!locked()) planPublish(); };
+/* perubahan yang belum sempat terbit sebelum halaman ditutup */
+window.addEventListener('load',()=>setTimeout(planPublish,8000));
 </script>
 </body>
 </html>
