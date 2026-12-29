@@ -245,6 +245,19 @@
   </style>
 </head>
 <body class="overflow-hidden select-none">
+<script>
+/* peramban lama tidak bisa menjalankan kode peta; skrip ini sengaja ditulis gaya lama */
+(function(){
+  var ok=true;
+  try { new Function('var a={};return a?.b??1'); ok=!!(window.CSS && CSS.supports && CSS.supports('selector(:is(a))')); } catch(e){ ok=false; }
+  if (ok) return;
+  var d=document.createElement('div'); d.id='old-browser';
+  d.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;z-index:100000;background:#0b1120;color:#f1f5f9;padding:32px 24px;font:16px/1.6 sans-serif;overflow:auto';
+  d.innerHTML='<h2 style="color:#fbbf24">Browser ini terlalu lama</h2><p>Peta tidak bisa jalan di browser ini.</p><p><b>Pasang atau perbarui Google Chrome</b> (atau Firefox) dari Play Store, lalu buka link ini di situ.</p>';
+  document.body.appendChild(d);
+})();
+</script>
+
 
   <!-- FULL VIEWPORT LEAFLET MAP -->
   <div id="map"></div>
@@ -2736,6 +2749,7 @@ body.client [onclick^="stepRpClock"],body.client [onclick="openDateModal()"]{poi
 body.screenshot-mode :is(#dock,#client-bar){display:none!important}
 </style>
 <div id="dock" class="glass">
+  <button id="btn-more" onclick="toggleMore()" title="Tombol lain"><span style="font-size:18px">⋯</span><span>Lainnya</span></button>
   <button id="btn-replay" onclick="replay(0)" title="Putar ulang semua titik progres"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg><span>Ulangi</span></button>
   <button onclick="openStandaloneCreateCountry()" title="Buat negara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V4h12l-2 4 2 4H5"/></svg><span>Negara</span></button>
   <button onclick="openWar()" title="Mode perang"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l13 13M21 3L8 16M5 15l4 4M19 15l-4 4M4 20l3-3M20 20l-3-3"/></svg><span>Perang</span></button>
@@ -3129,7 +3143,7 @@ const EXTRA=[
  [/^daftar\s+negara$/i,'daftar negara','Semua negara di peta',()=>list(byName().map(x=>['info '+x.name,x.status])),1],
  [/^gabung(?:kan)?\s+(.+?)\s+dan\s+(.+?)\s+(?:jadi|menjadi)\s+(.+)$/i,'gabung [A] dan [B] jadi [Nama]','Unifikasi dua negara',m=>{const a=C(m[1]),b=C(m[2]); if(a&&b&&a!==b&&annexCountry(a.id,b.id)) renameCountry(a.id,m[3].trim());}],
  [/^(.+?)\s+rebut\s+ibukota\s+(.+)$/i,'[Negara] rebut ibukota [Target]','Target runtuh seluruhnya',m=>{const a=C(m[1]),d=C(m[2]); if(!a||!d)return; prepCities(); d.capitalId&&a!==d?executeCityCapture(d.capitalId,a.id):toast(`Ibukota ${d.name} belum ada.`,'warn');}],
- [/^(.+?)\s+rebut\s+semua\s+kota\s+(.+)$/i,'[Negara] rebut semua kota [Target]','Semua kota pindah pemilik',m=>{const a=C(m[1]),d=C(m[2]); if(!a||!d||a===d)return; pushUndo(); state.cities.forEach(t=>{if(t.ownerId===d.id)t.ownerId=a.id;}); addLog(`${a.name} merebut semua kota ${d.name}.`); renderAll(); scheduleSave(); announce({geo:d.geojson,from:originOf(a),color:a.color,label:`${a.name} menduduki kota-kota ${d.name}`});}],
+ [/^(.+?)\s+rebut\s+semua\s+kota\s+(.+)$/i,'[Negara] rebut semua kota [Target]','Semua kota pindah pemilik',m=>{const a=C(m[1]),d=C(m[2]); if(!a||!d||a===d)return; pushUndo(); state.cities.forEach(t=>{if(t.ownerId===d.id)t.ownerId=a.id;}); addLog(`${a.name} merebut semua kota ${d.name}.`); renderAll(); scheduleSave(); repairTerritory(true); announce({geo:d.geojson,from:originOf(a),color:a.color,label:`${a.name} menduduki kota-kota ${d.name}`});}],
  [/^jadikan\s+semua\s+jajahan\s+(.+?)\s+(boneka|jajahan)$/i,'jadikan semua jajahan [A] boneka','Ubah status massal',m=>{const c=C(m[1]); if(!c)return; pushUndo(); coloniesOf(c.id).forEach(x=>x.status=m[2].toLowerCase()); renderAll(); scheduleSave();}],
  [/^(?:simpan|tandai)\s+titik(?:\s+(.+))?$/i,'simpan titik [Nama]','Buat titik progres',m=>checkpoint(m[1]||'Titik manual').then(()=>toast('Titik disimpan.','success'))],
  [/^daftar\s+titik$/i,'daftar titik','Lihat titik progres',()=>{ switchLeftTab('riwayat'); if($('left-drawer').classList.contains('is-closed')) toggleLeftDrawer(); }],
@@ -3176,6 +3190,7 @@ window.addEventListener('load',()=>{
   old.remove();
   [dock,$('play-block'),$('client-bar'),$('modal-net')].forEach(el=>{ L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el); });
   updateUndoRedoUI();
+  dock.insertAdjacentHTML('beforeend','<button id="btn-publish" onclick="publishAll()"><span>TERBITKAN</span></button>');
   document.addEventListener('keydown',e=>{ if (e.key==='Escape') stopReplay(); });
   /* tunggu peta termuat, lalu buat titik awal / sambung client */
   const wait=setInterval(async()=>{
@@ -3461,7 +3476,7 @@ body.war #war-top,body.war #war-bottom{display:block}
 #war-actions button{margin-top:4px}
 body.war :is(#floating-topbar,#command-bar-wrap,#left-drawer,#left-backdrop,#right-inspector,#dock,#clean-chip,#mode-pill){display:none!important}
 body.war :is(.leaflet-marker-pane,.leaflet-tooltip-pane,.leaflet-control-zoom,.leaflet-bottom){display:none!important}
-body.war :is(.leaflet-overlay-pane,.leaflet-city-pane){display:none}
+body.war :is(.leaflet-overlay-pane,.leaflet-city-pane,.leaflet-ownPane-pane){display:none}
 body.war #toast-container{top:150px}
 body.war #fx-banner{top:150px;z-index:1310}
 .war-front{stroke-dasharray:10 9;animation:warMarch .7s linear infinite}
@@ -4133,6 +4148,206 @@ restoreBackup=async function(data){
   for (const c of Object.values(st?.countries||{})) if (c.flag) c.flag=await shrinkImage(c.flag,640);
   await restoreBig(data); await saveNow();
 };
+</script>
+<script>
+/* ===== wilayah (tempat bendera digambar) harus selalu ikut pemilik provinsi ===== */
+const polyF=list=>({type:'Feature',properties:{},geometry:{type:'MultiPolygon',coordinates:list}});
+function tryOp(op,a,b){
+  try { return {out:op(a,b)}; } catch(e){}
+  try { const t=g=>turf.truncate(g,{precision:4,coordinates:2}); return {out:op(t(a),t(b))}; } catch(e){ console.warn('Operasi wilayah gagal:',e); return null; }
+}
+/* buang wilayah u dari geometri a */
+function cutOut(a,u){
+  const r=tryOp(turf.difference,a,u); if (r) return r.out;
+  /* cadangan: potong per pulau supaya satu bagian yang rusak tidak menggagalkan semuanya */
+  const keep=[]; extractPolygons(a.geometry).forEach(p=>{ const one=tryOp(turf.difference,polyF([p]),u); if (!one) keep.push(p); else if (one.out) keep.push(...extractPolygons(one.out.geometry)); });
+  return keep.length?polyF(keep):null;
+}
+function addTo(a,u){
+  if (!a) return polyF(extractPolygons(u.geometry));
+  const r=tryOp(turf.union,a,u); if (r?.out) return r.out;
+  const base=cutOut(a,u);
+  return polyF([...(base?extractPolygons(base.geometry):[]),...extractPolygons(u.geometry)]);
+}
+const holds=(c,lng,lat)=>{ try { return !!c?.geojson && turf.booleanPointInPolygon([lng,lat],c.geojson); } catch(e){ return false; } };
+function moveProvince(u,toId){
+  const to=state.countries[toId]; if (!to) return false;
+  if (holds(to,u.lng,u.lat) && !Object.values(state.countries).some(c=>c!==to&&holds(c,u.lng,u.lat))) return false;
+  Object.values(state.countries).forEach(c=>{ if (c!==to && c.geojson && turf.booleanIntersects(c.geojson,u.f)) c.geojson=cutOut(c.geojson,u.f); });
+  to.geojson=addTo(to.geojson,u.f);
+  return true;
+}
+/* perbaiki yang sudah terlanjur: bandingkan pemilik kota dengan wilayah negara */
+async function repairTerritory(quietMode){
+  if (locked()) return;
+  const all=Object.values(state.countries);
+  const odd=state.cities.filter(t=>state.countries[t.ownerId] && (!holds(state.countries[t.ownerId],t.lng,t.lat) || all.some(c=>c.id!==t.ownerId&&holds(c,t.lng,t.lat))));
+  let moved=0, missed=0, pushed=false;
+  for (const t of odd) {
+    let u=t.unit?units[t.unit]:unitAt(t.lat,t.lng);
+    if (!u) { await unitsFor(turf.point([t.lng,t.lat])); u=t.unit?units[t.unit]:unitAt(t.lat,t.lng); }
+    if (!u) { missed++; continue; }
+    if (!pushed) { pushUndo(); pushed=true; }
+    if (moveProvince(u,t.ownerId)) moved++;
+  }
+  if (moved) { memoVal=null; ownerSig=[]; ownerCache=new Map(); renderAll(); scheduleSave(); }
+  if (!quietMode) toast(moved?`${moved} wilayah disamakan dengan pemiliknya.${missed?` ${missed} belum bisa dimuat.`:''}`:(missed?`${missed} wilayah belum bisa dimuat, coba lagi.`:'Semua wilayah sudah sesuai pemiliknya.'),missed?'warn':'success');
+}
+const cap4=executeCityCapture;
+executeCityCapture=async function(cityId,attId){
+  const t=state.cities.find(x=>x.id===cityId), collapse=state.countries[t?.ownerId]?.capitalId===cityId;
+  await cap4(cityId,attId);
+  if (!t||locked()||collapse||t.ownerId!==attId) return;
+  const u=t.unit?units[t.unit]:unitAt(t.lat,t.lng);
+  if (u && moveProvince(u,attId)) { renderAll(); scheduleSave(); }
+};
+const drawer7=renderLeftDrawer;
+renderLeftDrawer=function(){
+  drawer7(); if (leftTab!=='alat') return;
+  
+};
+EXTRA.unshift([/^(?:rapikan|samakan)\s+(?:wilayah|bendera)$/i,'rapikan wilayah','Bendera ikut wilayah yang direbut',()=>repairTerritory()]); CMDS.push(['rapikan wilayah','Bendera ikut wilayah yang direbut']);
+</script>
+<style>
+#btn-publish,#btn-more{display:none!important}
+body.admin #btn-publish,body.admin #btn-more{display:flex!important}
+#dock #btn-publish{background:#f59e0b;color:#111827;min-width:96px;font-weight:800}
+body.admin:not(.more) #dock :is(#btn-replay,#btn-net,[onclick="openStandaloneCreateCountry()"],[onclick="openWar()"]){display:none}
+</style>
+<div id="modal-token" class="modal-backdrop is-closed" onclick="backdropClose(event,'modal-token')">
+  <div class="glass rounded-2xl max-w-sm w-full p-4 text-xs overflow-y-auto" style="max-height:88vh">
+    <b class="text-amber-400 text-base">Sekali saja: sambungkan GitHub</b>
+    <p class="mt-1">Buat token di github.com → Settings → Developer settings → Personal access tokens, lalu tempel di sini.</p>
+    <p class="mt-1"><b>Pemilik repository:</b> Fine-grained token, pilih repository peta ini saja, izin <b>Contents: Read and write</b>.</p>
+    <p class="mt-1"><b>Admin lain (collaborator):</b> Tokens (classic), centang <b>public_repo</b>.</p>
+    <p class="mt-1 text-amber-300">Token itu seperti kata sandi. Jangan kirim ke siapa pun.</p>
+    <input id="gh-token" type="password" autocomplete="off" class="war-in w-full mt-2" placeholder="Tempel token">
+    <button class="wide-btn" onclick="saveToken()">Simpan dan terbitkan</button>
+    <button class="wide-btn" onclick="closeModal('modal-token')">Batal</button>
+  </div>
+</div>
+<script>
+/* ===== SATU TOMBOL: rapikan, simpan, terbitkan ke GitHub ===== */
+const TOKEN_KEY='atlas_gh_token', STAMP_KEY='atlas_stamp', SIG_KEY='atlas_sig';
+const IS_ADMIN=/^https?:$/.test(location.protocol) && !VIEW && !new URLSearchParams(location.search).has('room');
+function ghRepo(){ const owner=location.hostname.split('.')[0], seg=location.pathname.split('/').filter(Boolean).slice(0,-1); return {owner,repo:seg[0]||owner+'.github.io',path:[...seg.slice(1),'index.html'].join('/')}; }
+async function gh(method,accept,body){
+  const r=ghRepo(), token=localStorage.getItem(TOKEN_KEY);
+  return fetch(`https://api.github.com/repos/${r.owner}/${r.repo}/contents/${r.path}`,{method,cache:'no-store',body,headers:{Accept:accept,...(token?{Authorization:'Bearer '+token}:{})}});
+}
+const sigOf=()=>{ let h=2166136261; const s=JSON.stringify(state); for (let i=0;i<s.length;i++) h=Math.imul(h^s.charCodeAt(i),16777619)>>>0; return s.length+':'+h; };
+const markSynced=stamp=>{ localStorage.setItem(STAMP_KEY,stamp); localStorage.setItem(SIG_KEY,sigOf()); };
+async function remoteData(){
+  const r=await gh('GET','application/vnd.github.raw+json');
+  if (r.status===404) return null;
+  if (r.status===401) throw new Error('TOKEN');
+  if (!r.ok) throw new Error('GitHub menolak ('+r.status+')');
+  return embedded(new DOMParser().parseFromString(await r.text(),'text/html'));
+}
+async function buildPage(stamp){
+  const r=await fetch(location.href.split(/[?#]/)[0]+'?t='+stamp,{cache:'no-store'}); if (!r.ok) throw new Error('halaman admin tidak terbaca');
+  const src=await r.text(), data=await lightBackup({format:'atlas-rp-full',state,cityGeo});
+  const json=JSON.stringify({stamp,state:data.state,history:await packHistory()}).replace(/</g,'\\u003c'), end=src.lastIndexOf('</body>');
+  return new Blob([(src.slice(0,end)+'<script type="application/json" id="peta-data">'+json+'<\/script>\n'+src.slice(end)).replace('<head>','<head><script>window.MEMBER=true<\/script>')]);
+}
+const base64=blob=>new Promise((ok,no)=>{ const f=new FileReader(); f.onload=()=>ok(f.result.split(',')[1]); f.onerror=no; f.readAsDataURL(blob); });
+let publishing=false;
+function step(text){ $('btn-publish').querySelector('span').textContent=text; }
+async function publishAll(){
+  if (publishing||locked()) return;
+  if (!localStorage.getItem(TOKEN_KEY)) return openModal('modal-token');
+  publishing=true; $('btn-publish').disabled=true;
+  try {
+    step('Menyimpan...'); ensureCapitals(); await saveNow();
+    step('Mengecek...'); const remote=await remoteData();
+    if (remote?.stamp && String(remote.stamp)!==localStorage.getItem(STAMP_KEY) && !confirm('Ada terbitan lain yang belum kamu ambil. Timpa dengan petamu?')) return;
+    step('Menyiapkan...'); const stamp=Date.now(), page=await buildPage(stamp);
+    step('Mengunggah...');
+    const meta=await gh('GET','application/vnd.github+json'), sha=meta.ok?(await meta.json()).sha:undefined;
+    const put=await gh('PUT','application/vnd.github+json',JSON.stringify({message:'Perbarui peta',content:await base64(page),sha}));
+    if (put.status===401) throw new Error('TOKEN');
+    if (put.status===403||put.status===404) throw new Error('token belum punya izin menulis ke repository ini');
+    if (put.status===409) throw new Error('bentrok dengan unggahan lain, tekan sekali lagi');
+    if (!put.ok) throw new Error('GitHub menolak ('+put.status+')');
+    markSynced(stamp); toast('Terbit! Member melihatnya dalam beberapa menit.','success');
+  } catch(e) {
+    console.warn(e);
+    if (e.message==='TOKEN') { localStorage.removeItem(TOKEN_KEY); openModal('modal-token'); toast('Token salah atau kedaluwarsa.','error'); }
+    else toast('Belum terbit: '+e.message,'error');
+  } finally { publishing=false; $('btn-publish').disabled=false; step('TERBITKAN'); }
+}
+function saveToken(){ const v=$('gh-token').value.trim(); if (!v) return toast('Tempel tokennya dulu.','warn'); localStorage.setItem(TOKEN_KEY,v); $('gh-token').value=''; closeModal('modal-token'); publishAll(); }
+/* saat dibuka: kalau petamu tidak punya perubahan sendiri, versi admin lain diambil otomatis */
+async function autoPull(){
+  const sig=localStorage.getItem(SIG_KEY); if (!sig || sig!==sigOf()) return;
+  const d=await remoteData().catch(()=>null);
+  if (!d?.stamp || String(d.stamp)===localStorage.getItem(STAMP_KEY) || sig!==sigOf()) return;
+  await restoreBackup(d.state); markSynced(d.stamp); toast('Peta terbaru dari admin lain sudah diambil.','success');
+}
+function toggleMore(){ document.body.classList.toggle('more'); }
+const drawer8=renderLeftDrawer;
+renderLeftDrawer=function(){
+  drawer8(); if (leftTab!=='alat') return;
+  const body=$('left-drawer-body'), extra=[...body.querySelectorAll('.wide-btn')].map(b=>b.parentElement===body?b:b.parentElement);
+  const box=document.createElement('details'); box.innerHTML='<summary class="wide-btn">Lanjutan (jarang dipakai)</summary>';
+  new Set(extra).forEach(n=>box.appendChild(n));
+  box.insertAdjacentHTML('beforeend','<button class="wide-btn" onclick="openModal(\'modal-token\')">Ganti token GitHub</button>');
+  body.appendChild(box);
+};
+window.addEventListener('load',()=>{
+  L.DomEvent.disableClickPropagation($('modal-token'));
+  if (!IS_ADMIN) return;
+  document.body.classList.add('admin');
+  const wait=setInterval(()=>{ if (!$('loading-overlay').classList.contains('hidden') && !Object.keys(state.countries).length) return; clearInterval(wait); setTimeout(autoPull,1200); },600);
+});
+</script>
+<script>
+/* ===== TAMPILAN mengikuti pengelola provinsi (data peta tidak diubah) ===== */
+let ownGroup=null, ownRenderer=null, ownItems=[];
+const ownAsked=new Set();
+function ownMismatch(){
+  const out=new Map(), idx=countryIndex(), need=[];
+  for (const t of state.cities) {
+    if (!state.countries[t.ownerId]) continue;
+    const u=t.unit?units[t.unit]:unitAt(t.lat,t.lng);
+    if (!u) { /* provinsinya belum dimuat: muat kalau tampaknya tidak cocok */
+      const c=state.countries[t.ownerId];
+      if ((!holds(c,t.lng,t.lat) || idx.some(x=>x.c!==c&&holds(x.c,t.lng,t.lat))) && !ownAsked.has(t.id)) need.push(t);
+      continue; }
+    const saved=savedFor(u), owner=saved?.ownerId;
+    if (owner && state.countries[owner] && ownerAt(u,idx)!==owner) out.set(u.key,{u,owner});
+  }
+  return {items:[...out.values()],need};
+}
+function drawOwners(){
+  if (!ownGroup) return;
+  ownGroup.clearLayers();
+  const {items,need}=ownMismatch(); ownItems=items;
+  const fresh=new Map();
+  items.forEach(it=>{
+    const c=state.countries[it.owner], b=it.u.box, box=L.latLngBounds([b[1],b[0]],[b[3],b[2]]);
+    let fill=c.color;
+    if (showsFlag(c)) {
+      /* bendera melebar: gabung ke bendera daratan terdekat milik pengelola */
+      const near=flagPaths.find(f=>f.country===c && !f.own && holdsNear(f.path,it.u));
+      if (near) { const o=near.path.flagBounds; near.path.flagBounds=L.latLngBounds(o.getSouthWest(),o.getNorthEast()).extend(box); fill=`url(#${near.id})`; it.pattern=near.id; }
+      else { const id=`flag-${c.id}-own-${it.u.key}`.replace(/[^\w-]/g,'_'); fill=`url(#${id})`; fresh.set(id,{id,country:c,box}); it.pattern=id; }
+    }
+    L.geoJSON(it.u.f,{pane:'ownPane',renderer:ownRenderer,interactive:false,style:{stroke:false,fillColor:fill,fillOpacity:.95}}).addTo(ownGroup)
+      .eachLayer(path=>{ const f=fresh.get(it.pattern); if (f && !f.path) { path.flagBounds=f.box; f.path=path; flagPaths.push({id:f.id,country:f.country,path,own:true}); } });
+  });
+  placeFlags();
+  if (need.length) { need.forEach(t=>ownAsked.add(t.id)); Promise.all(need.map(t=>unitsFor(turf.point([t.lng,t.lat])))).then(()=>renderCountries()); }
+}
+/* daratan yang sama = jarak pusatnya tidak terlalu jauh */
+function holdsNear(path,u){ const p=path.flagBounds.getCenter(); return kmBetween([p.lng,p.lat],[u.lng,u.lat])<1200; }
+const countriesBefore=renderCountries;
+renderCountries=function(){ countriesBefore.apply(this,arguments); try { drawOwners(); } catch(e){ console.warn('Lapisan pengelola:',e); } };
+window.addEventListener('load',()=>{
+  map.createPane('ownPane').style.cssText='z-index:415;pointer-events:none';
+  ownRenderer=L.svg({pane:'ownPane',padding:.5}); ownGroup=L.layerGroup().addTo(map);
+  countryRenderer.on('update',placeFlags);
+});
 </script>
 </body>
 </html>
