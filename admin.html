@@ -2325,6 +2325,7 @@ async function runSingleCommand(raw) {
 // ==========================================================================
 window.addEventListener('load', async () => {
   initMap();
+  if (VIEW) { document.getElementById('loading-overlay').classList.add('hidden'); return; }
   try {
     const parsed = await loadSaved();
     if (parsed) {
@@ -2342,6 +2343,11 @@ window.addEventListener('load', async () => {
 });
 </script>
 <style>.city-name{white-space:nowrap;font:600 11px sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;transform:translate(-50%,-50%);display:inline-block}</style>
+<script>
+/* ===== ringan: garis disederhanakan saat digambar, ubin peta tidak dimuat ulang di tengah zoom ===== */
+L.Polyline.mergeOptions({smoothFactor:2});
+L.GridLayer.mergeOptions({updateWhenZooming:false,keepBuffer:1});
+</script>
 <script>
 /* ===== WILAYAH KOTA, IBUKOTA, PERINTAH LANJUTAN ===== */
 const CITY_ZOOM = 6, GEO_KEY = 'atlas_city_geo_v1';
@@ -2744,7 +2750,7 @@ window.addEventListener('load', () => {
 #play-block>div,#client-bar{gap:12px;align-items:center;padding:8px 14px;border-radius:14px;font-size:12px}
 #client-bar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:1200;width:max-content;max-width:94vw}
 body.client #client-bar{display:flex}
-body.client :is(#command-bar-wrap,#left-drawer,#left-backdrop,#btn-open-left,#dock,#mode-pill,[onclick="openModal('modal-new-map')"]){display:none!important}
+body.client :is(#command-bar-wrap,#dock,#mode-pill,[onclick="openModal('modal-new-map')"]){display:none!important}
 body.client [onclick^="stepRpClock"],body.client [onclick="openDateModal()"]{pointer-events:none}
 body.screenshot-mode :is(#dock,#client-bar){display:none!important}
 </style>
@@ -4023,7 +4029,7 @@ if (VIEW) {
 </script>
 <script>
 /* ===== siaran otomatis: kode tetap dari alamat situs, tanpa ketik kode dan tanpa unggah tiap ubah ===== */
-const AUTO=/^https?:$/.test(location.protocol) && !new URLSearchParams(location.search).has('room');
+const AUTO=false; /* sambungan langsung antar HP tidak dipakai lagi */
 const FIXED=(()=>{ let h=2166136261, out=''; const seed=location.host+location.pathname.replace(/[^/]*$/,'');
   for (let i=0;i<6;i++) { for (const ch of seed+i) h=Math.imul(h^ch.charCodeAt(0),16777619)>>>0; out+='abcdefghjkmnpqrstuvwxyz23456789'[h%31]; }
   return out; })();
@@ -4099,7 +4105,7 @@ const applyNow=applyPacket;
 applyPacket=function(p){ memberPlaying ? held.push(p) : applyNow(p); };
 async function memberReplay(){
   if (memberPlaying) { memberPlaying=false; return; }
-  const h=embedded(document)?.history; if (!h?.frames.length) return toast('Belum ada riwayat yang diterbitkan.','warn');
+  const h=serverData?.history; if (!h?.frames.length) return toast('Belum ada riwayat yang diterbitkan.','warn');
   const live=state, text=$('client-text').textContent; memberPlaying=true;
   try {
     for (let i=0;i<h.frames.length && memberPlaying;i++) {
@@ -4315,6 +4321,8 @@ function ownMismatch(){
 function drawOwners(){
   if (!ownGroup) return;
   ownGroup.clearLayers();
+  for (let i=flagPaths.length-1;i>=0;i--) if (flagPaths[i].own) flagPaths.splice(i,1);
+  flagPaths.forEach(f=>{ if (f.path.baseBounds) f.path.flagBounds=f.path.baseBounds; else f.path.baseBounds=f.path.flagBounds; });
   const {items,need}=ownMismatch(); ownItems=items;
   const fresh=new Map();
   items.forEach(it=>{
@@ -4340,12 +4348,12 @@ window.addEventListener('load',()=>{
   map.createPane('ownPane').style.cssText='z-index:415;pointer-events:none';
   ownRenderer=L.svg({pane:'ownPane',padding:.5}); ownGroup=L.layerGroup().addTo(map);
   countryRenderer.on('update',placeFlags);
-  let moved=null; map.on('moveend',()=>{ clearTimeout(moved); moved=setTimeout(renderCountries,400); });
+  let moved=null; map.on('moveend',()=>{ clearTimeout(moved); moved=setTimeout(()=>{ try { drawOwners(); } catch(e){ console.warn(e); } },400); });
 });
 </script>
 <script>
 /* ===== terbit otomatis: tunggu jeda setelah perubahan, maksimal sekali per 6 menit ===== */
-let autoTimer=null, AUTO_WAIT=45000, AUTO_GAP=360000, lastAuto=0;
+let autoTimer=null, AUTO_WAIT=15000, AUTO_GAP=120000, lastAuto=0;
 function planPublish(){
   if (!IS_ADMIN || !localStorage.getItem(TOKEN_KEY)) return;
   clearTimeout(autoTimer);
@@ -4360,5 +4368,172 @@ scheduleSave=function(){ saveBeforeAuto(); if (!locked()) planPublish(); };
 /* perubahan yang belum sempat terbit sebelum halaman ditutup */
 window.addEventListener('load',()=>setTimeout(planPublish,8000));
 </script>
+<style>#btn-net{display:none!important}body.client #left-drawer [onclick*="'alat'"]{display:none}</style>
+<script>
+/* ===== SATU SUMBER: data.json di GitHub. Admin menulis, member membaca. Tanpa sambungan antar HP. ===== */
+const DATA_FILE='data.json', SHA_KEY='atlas_sha', RAW='application/vnd.github.raw+json', JSN='application/vnd.github+json';
+const dirParts=location.pathname.replace(/[^/]*$/,'').split('/').filter(Boolean);
+const repoOwner=location.hostname.split('.')[0], repoName=dirParts[0]||repoOwner+'.github.io', repoDir=dirParts.slice(1);
+let serverData=null, seenSha='';
+function api(path,accept,opt={}){
+  const token=CLIENT?null:localStorage.getItem(TOKEN_KEY);
+  return fetch(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`,{cache:'no-store',...opt,headers:{Accept:accept,...(token?{Authorization:'Bearer '+token}:{})}});
+}
+/* sidik jari file di server: murah, tidak perlu mengunduh petanya */
+async function remoteSha(){
+  const r=await api(repoDir.join('/'),JSN); if (r.status===401) throw new Error('TOKEN'); if (!r.ok) throw new Error('GitHub '+r.status);
+  return (await r.json()).find(f=>f.name===DATA_FILE)?.sha||'';
+}
+async function download(){
+  const r=await api([...repoDir,DATA_FILE].join('/'),RAW).catch(()=>null); if (r?.ok) return r.json();
+  const p=await fetch(DATA_FILE+'?t='+Date.now(),{cache:'no-store'}); if (!p.ok) throw new Error('data.json belum ada di server'); return p.json();
+}
+const round4=(k,v)=>typeof v==='number'&&!Number.isInteger(v)?Math.round(v*1e4)/1e4:v;
+
+/* ---------- MEMBER ---------- */
+let lastCheck=0, loading=false;
+showShared=async function(force){
+  if (loading||memberPlaying) return; loading=true; lastCheck=Date.now();
+  try {
+    const sha=await remoteSha().catch(()=>''); /* kuota GitHub habis: pakai salinan halaman */
+    if (!serverData || !sha || sha!==seenSha || force===true) {
+      const d=await download();
+      if (!serverData || d.stamp!==serverData.stamp || force===true) {
+        const {countries,cities,...other}=d.state;
+        Object.assign(cityGeo,d.cityGeo||{}); serverData=d;
+        applyNow({full:true,ids:Object.keys(countries),changed:Object.values(structuredClone(countries)),cities:structuredClone(cities),other});
+        renderLeftDrawer();
+      }
+      seenSha=sha;
+    }
+    $('client-text').textContent=`Peta terbaru, dicek ${new Date().toLocaleTimeString('id-ID')}`;
+  } catch(e){ console.warn(e); $('client-text').textContent=serverData?'Tidak bisa mengecek server, menampilkan peta terakhir':'Belum bisa memuat: '+e.message; }
+  finally { loading=false; }
+};
+if (VIEW) {
+  refresh=()=>showShared(true);
+  setInterval(()=>{ if (!document.hidden && serverData && Date.now()-lastCheck>90000) showShared(); },15000);
+  document.addEventListener('visibilitychange',()=>{ if (!document.hidden && serverData && Date.now()-lastCheck>20000) showShared(); });
+  window.addEventListener('load',()=>document.body.classList.add('member'));
+}
+/* menu yang sama, hanya untuk dibaca */
+const drawerAdmin=renderLeftDrawer;
+renderLeftDrawer=function(){
+  if (!CLIENT) return drawerAdmin();
+  const body=$('left-drawer-body'), row=(fn,a,b)=>`<button class="w-full text-left p-2 mb-1 rounded-lg bg-slate-900/80 border border-white/10" onclick="${fn}"><div class="font-bold">${a}</div><div class="text-slate-400">${b}</div></button>`;
+  prepCities();
+  if (leftTab==='riwayat') body.innerHTML=`<button class="wide-btn" onclick="memberReplay()">Putar ulang progres</button>`+state.logs.map(l=>`<div class="py-1.5 border-b border-white/10"><b class="text-amber-400">${esc(l.dateStr)}</b><div>${esc(l.text)}</div></div>`).join('');
+  else if (leftTab==='kota') body.innerHTML=state.cities.filter(t=>state.countries[t.ownerId]).sort((a,b)=>a.name.localeCompare(b.name)).map(t=>row(`memberGo('${t.id}')`,esc(t.name),esc(state.countries[t.ownerId].name))).join('');
+  else body.innerHTML=Object.values(state.countries).sort((a,b)=>a.name.localeCompare(b.name)).map(c=>row(`closeLeftDrawer();openRightInspector('${c.id}')`,esc(c.name),totalsText(c.id))).join('');
+};
+function memberGo(id){ const t=state.cities.find(x=>x.id===id); if (!t) return; closeLeftDrawer(); map.setView([t.lat,t.lng],7); openCityPopup(t); }
+
+/* ---------- ADMIN ---------- */
+let history_=null; /* riwayat gabungan yang dikirim ke server */
+const kvGet=async k=>{ await kvReady; try { return kvDb && await req(kvDb.transaction('kv').objectStore('kv').get(k)); } catch(e){ return null; } };
+const kvPut=async (k,v)=>{ await kvReady; try { kvDb?.transaction('kv','readwrite').objectStore('kv').put(v,k); } catch(e){} };
+/* tambahkan titik baru saja, satu per satu, supaya memori HP tidak penuh */
+async function appendHistory(old){
+  await cpReady;
+  if (old?.frames.some(f=>!f.i) && cpMeta.length>1) old=null;
+  const names=['geo','flag','country','city'], pools={}; names.forEach(n=>pools[n]=new Map((old?.[n]||[]).map((v,i)=>[v,i])));
+  const id=(n,text)=>{ if (!pools[n].has(text)) pools[n].set(text,pools[n].size); return pools[n].get(text); };
+  const frames=[...(old?.frames||[])], last=Math.max(0,...frames.map(f=>f.i||0)), small=new Map();
+  for (const m of cpMeta.filter(m=>m.id>last)) {
+    const d=await cpLoad(m.id); if (!d) continue;
+    const {countries,cities,logs,...o}=d.state, list=[];
+    for (const c of Object.values(countries)) {
+      if (c.flag && !small.has(c.flag)) small.set(c.flag,await shrinkImage(c.flag,640));
+      list.push(id('country',JSON.stringify({...c,geojson:c.geojson?id('geo',JSON.stringify(c.geojson,round4)):null,flag:c.flag?id('flag',small.get(c.flag)):null},round4)));
+    }
+    frames.push({i:m.id,l:m.label,d:m.date,o,c:list,t:cities.map(t=>id('city',JSON.stringify(t,round4)))});
+  }
+  const source={}; names.forEach(n=>source[n]=[...pools[n].keys()]);
+  /* buang isi yang tidak dipakai lagi; titik paling lama dilepas kalau terlalu besar */
+  for (let keep=Math.min(40,frames.length);;keep--) {
+    const out={frames:[]}, seen={}; names.forEach(n=>{ out[n]=[]; seen[n]=new Map(); });
+    const take=(n,i,fix)=>{ if (!seen[n].has(i)) { const v=fix?fix(source[n][i]):source[n][i]; seen[n].set(i,out[n].push(v)-1); } return seen[n].get(i); };
+    const country=text=>{ const c=JSON.parse(text); if (c.geojson!==null) c.geojson=take('geo',c.geojson); if (c.flag!==null) c.flag=take('flag',c.flag); return JSON.stringify(c); };
+    out.frames=frames.slice(frames.length-keep).map(f=>({...f,c:f.c.map(i=>take('country',i,country)),t:f.t.map(i=>take('city',i))}));
+    if (keep<=1 || JSON.stringify(out).length<=8e6) return out;
+  }
+}
+pullShared=async function(){
+  if (locked()) return;
+  try {
+    const sha=await remoteSha(), d=await download();
+    await restoreBackup({format:'atlas-rp-full',state:d.state,cityGeo:d.cityGeo});
+    history_=d.history||null; kvPut('history',history_); localStorage.setItem(SHA_KEY,sha); markSynced(d.stamp||0);
+    toast('Peta dari server dimuat. Undo untuk kembali.','success');
+  } catch(e){ toast('Gagal mengambil: '+e.message,'error'); }
+};
+publishAll=async function(auto){
+  if (publishing||locked()) return;
+  if (!localStorage.getItem(TOKEN_KEY)) return openModal('modal-token');
+  publishing=true; $('btn-publish').disabled=true;
+  try {
+    step('Mengecek...'); await saveNow();
+    const sha=await remoteSha();
+    if (sha && sha!==localStorage.getItem(SHA_KEY) && (auto===true || !confirm('Server punya perubahan yang belum kamu ambil. Timpa dengan petamu?'))) { if (auto===true) toast('Belum tersimpan ke server: ada perubahan admin lain. Buka Menu → Alat → Ambil peta.','warn'); return; }
+    step('Menyiapkan...'); const stamp=Date.now(), light=await lightBackup({format:'atlas-rp-full',state,cityGeo});
+    history_=await appendHistory(history_||await kvGet('history'));
+    const blob=new Blob([JSON.stringify({stamp,state:light.state,cityGeo,history:history_},round4)]);
+    step('Mengunggah...');
+    const put=await api([...repoDir,DATA_FILE].join('/'),JSN,{method:'PUT',body:JSON.stringify({message:'Perbarui peta',content:await base64(blob),sha:sha||undefined})});
+    if (put.status===401) throw new Error('TOKEN');
+    if (put.status===403||put.status===404) throw new Error('token belum punya izin menulis');
+    if (!put.ok) throw new Error(put.status===409?'bentrok, akan dicoba lagi':'GitHub '+put.status);
+    localStorage.setItem(SHA_KEY,(await put.json()).content.sha); markSynced(stamp); kvPut('history',history_);
+    toast('Tersimpan di server.','success');
+  } catch(e) {
+    console.warn(e);
+    if (e.message==='TOKEN') { localStorage.removeItem(TOKEN_KEY); openModal('modal-token'); toast('Token salah atau kedaluwarsa.','error'); }
+    else { toast('Belum tersimpan ke server: '+e.message,'error'); planPublish(); }
+  } finally { publishing=false; $('btn-publish').disabled=false; step('SIMPAN'); }
+};
+/* admin tetap terhubung: ambil perubahan admin lain kalau petamu sendiri tidak punya perubahan */
+autoPull=async function(){
+  if (locked()||publishing) return;
+  const sha=await remoteSha().catch(()=>''), known=localStorage.getItem(SHA_KEY); if (!sha||sha===known) return;
+  if (sigOf()===localStorage.getItem(SIG_KEY)) return pullShared();
+  if (!known) {
+    if (confirm('Ada peta di server. Pakai peta server?\nOK = pakai server. Batal = pakai peta di HP ini.')) return pullShared();
+    localStorage.setItem(SHA_KEY,sha); planPublish();
+  }
+};
+const drawerClean=renderLeftDrawer;
+renderLeftDrawer=function(){
+  drawerClean(); if (CLIENT||leftTab!=='alat') return;
+  $('left-drawer-body').querySelectorAll('button[onclick="publishFile()"],button[onclick="openNet()"],button[onclick="startHost()"]').forEach(b=>b.remove());
+};
+window.addEventListener('load',()=>{
+  if (!IS_ADMIN) return;
+  $('btn-publish').querySelector('span').textContent='SIMPAN';
+  setInterval(()=>{ if (!document.hidden && $('loading-overlay').classList.contains('hidden')) autoPull(); },90000);
+});
+</script>
+<style id="theme-strategi">
+:root{--panel:#1b2430;--panel2:#243142;--gold:#d4a73f;--gold-dk:#8a6a1f;--ink:#f3ead3}
+/* panel padat berbingkai emas, tanpa blur (blur berat di HP) */
+.glass{background:linear-gradient(180deg,var(--panel2),var(--panel))!important;border:2px solid var(--gold-dk)!important;box-shadow:inset 0 0 0 1px #0b0f15,0 4px 0 #0b0f15,0 8px 18px rgba(0,0,0,.45)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;color:var(--ink);border-radius:10px!important}
+.modal-backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+h2,h3,#left-drawer b,#right-inspector b{font-family:Cinzel,serif}
+#floating-topbar button{border-radius:10px!important}
+#dock{gap:6px;padding:6px}
+#dock button{--c:#475569;background:var(--c)!important;color:#fff!important;border:0;border-bottom:4px solid rgba(0,0,0,.45);border-radius:8px}
+#dock button:active,.wide-btn:active,#war-weapons button:active{translate:0 3px;border-bottom-width:1px}
+#dock button:hover{filter:brightness(1.15);color:#fff!important}
+#btn-undo{--c:#3b5b82!important}#btn-redo{--c:#4b6b93!important}#btn-replay{--c:#2f7d5b!important}#btn-more{--c:#4b5563!important}
+#dock button[title="Buat negara"]{--c:#0f766e}#dock button[title="Mode perang"]{--c:#a3332d}
+#dock #btn-publish{--c:#d4a73f;color:#1b1406!important}
+.wide-btn{background:linear-gradient(180deg,#31425a,#243142)!important;border:1px solid var(--gold-dk)!important;border-bottom:4px solid #0b0f15!important;border-radius:8px!important;color:#ffe29a!important}
+#left-drawer [onclick^="switchLeftTab"]{text-transform:uppercase;letter-spacing:.04em;font-weight:800}
+#left-drawer-body>button{border-left:4px solid var(--gold)!important;border-radius:6px!important}
+#command-bar-wrap form button{border-bottom:3px solid rgba(0,0,0,.4)}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel)!important;color:var(--ink)!important;border:2px solid var(--gold-dk)}
+.leaflet-control-zoom a{background:var(--panel2)!important;color:#ffe29a!important;border-color:var(--gold-dk)!important}
+#fx-banner{background:linear-gradient(90deg,#3a1a12,#6b2a1c,#3a1a12);border:2px solid var(--gold);letter-spacing:.06em}
+#war-weapons button{border-bottom-width:4px}
+</style>
 </body>
 </html>
