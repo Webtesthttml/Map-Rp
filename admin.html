@@ -2755,6 +2755,7 @@ body.client [onclick^="stepRpClock"],body.client [onclick="openDateModal()"]{poi
 body.screenshot-mode :is(#dock,#client-bar){display:none!important}
 </style>
 <div id="dock" class="glass">
+  <button onclick="openPower()" title="Power"><span style="font-size:16px">⚡</span><span>Power</span></button>
   <button id="btn-more" onclick="toggleMore()" title="Tombol lain"><span style="font-size:18px">⋯</span><span>Lainnya</span></button>
   <button id="btn-replay" onclick="replay(0)" title="Putar ulang semua titik progres"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg><span>Ulangi</span></button>
   <button onclick="openStandaloneCreateCountry()" title="Buat negara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V4h12l-2 4 2 4H5"/></svg><span>Negara</span></button>
@@ -2764,7 +2765,7 @@ body.screenshot-mode :is(#dock,#client-bar){display:none!important}
 <button id="clean-chip" class="glass" hidden onclick="cleanCircles()"></button>
 <div id="fx-banner" role="status"></div>
 <div id="play-block" hidden><div class="glass flex"><span id="play-text"></span><button class="wide-btn" style="width:auto;margin:0" onclick="stopReplay()">Stop</button></div></div>
-<div id="client-bar" class="glass"><span id="client-text"></span><button class="wide-btn" style="width:auto;margin:0" onclick="showChronicle()">Kronologi</button><button class="wide-btn" style="width:auto;margin:0" onclick="memberReplay()">Ulangi</button><button class="wide-btn" style="width:auto;margin:0" onclick="refresh()">Segarkan</button><button class="wide-btn" style="width:auto;margin:0" onclick="leaveClient()">Keluar</button></div>
+<div id="client-bar" class="glass"><span id="client-text"></span><button class="wide-btn" style="width:auto;margin:0" onclick="showChronicle()">Kronologi</button><button class="wide-btn" style="width:auto;margin:0" onclick="openPower()">Power</button><button class="wide-btn" style="width:auto;margin:0" onclick="memberReplay()">Ulangi</button><button class="wide-btn" style="width:auto;margin:0" onclick="refresh()">Segarkan</button><button class="wide-btn" style="width:auto;margin:0" onclick="leaveClient()">Keluar</button></div>
 <div id="modal-chronicle" class="modal-backdrop is-closed" onclick="backdropClose(event,'modal-chronicle')">
   <div class="glass rounded-2xl max-w-sm w-full p-4 text-xs"><div class="flex justify-between items-center mb-2"><b class="text-amber-400 text-base">Kronologi</b><button class="px-3 py-1 rounded-lg bg-slate-800" onclick="closeModal('modal-chronicle')">Tutup</button></div>
     <div id="chronicle-list" class="overflow-y-auto" style="max-height:60vh"></div></div>
@@ -4463,7 +4464,7 @@ pullShared=async function(){
   try {
     const sha=await remoteSha(), d=await download();
     await restoreBackup({format:'atlas-rp-full',state:d.state,cityGeo:d.cityGeo});
-    history_=d.history||null; kvPut('history',history_); localStorage.setItem(SHA_KEY,sha); markSynced(d.stamp||0);
+    history_=await getHistory()||d.history||null; kvPut('history',history_); localStorage.setItem(SHA_KEY,sha); markSynced(d.stamp||0);
     toast('Peta dari server dimuat. Undo untuk kembali.','success');
   } catch(e){ toast('Gagal mengambil: '+e.message,'error'); }
 };
@@ -4476,14 +4477,13 @@ publishAll=async function(auto){
     const sha=await remoteSha();
     if (sha && sha!==localStorage.getItem(SHA_KEY) && (auto===true || !confirm('Server punya perubahan yang belum kamu ambil. Timpa dengan petamu?'))) { if (auto===true) toast('Belum tersimpan ke server: ada perubahan admin lain. Buka Menu → Alat → Ambil peta.','warn'); return; }
     step('Menyiapkan...'); const stamp=Date.now(), light=await lightBackup({format:'atlas-rp-full',state,cityGeo});
-    history_=await appendHistory(history_||await kvGet('history'));
-    const blob=new Blob([JSON.stringify({stamp,state:light.state,cityGeo,history:history_},round4)]);
+    const blob=new Blob([JSON.stringify({stamp,state:light.state,cityGeo},round4)]);
     step('Mengunggah...');
     const put=await api([...repoDir,DATA_FILE].join('/'),JSN,{method:'PUT',body:JSON.stringify({message:'Perbarui peta',content:await base64(blob),sha:sha||undefined})});
     if (put.status===401) throw new Error('TOKEN');
     if (put.status===403||put.status===404) throw new Error('token belum punya izin menulis');
     if (!put.ok) throw new Error(put.status===409?'bentrok, akan dicoba lagi':'GitHub '+put.status);
-    localStorage.setItem(SHA_KEY,(await put.json()).content.sha); markSynced(stamp); kvPut('history',history_);
+    localStorage.setItem(SHA_KEY,(await put.json()).content.sha); markSynced(stamp); await publishHistory(auto);
     toast('Tersimpan di server.','success');
   } catch(e) {
     console.warn(e);
@@ -4535,747 +4535,323 @@ h2,h3,#left-drawer b,#right-inspector b{font-family:Cinzel,serif}
 #fx-banner{background:linear-gradient(90deg,#3a1a12,#6b2a1c,#3a1a12);border:2px solid var(--gold);letter-spacing:.06em}
 #war-weapons button{border-bottom-width:4px}
 </style>
-<style id="power-system-style">
-.pw-box{padding:8px;border-radius:8px;background:rgba(15,23,42,.82);border:1px solid rgba(212,167,63,.35);margin-bottom:8px;font-size:11px}
-.pw-row{display:flex;justify-content:space-between;align-items:center;gap:6px}
-.pw-track{width:100%;height:7px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:4px}
-.pw-track-sm{height:4px;margin-top:3px}
-.pw-fill{height:100%;border-radius:999px;transition:width .4s ease,background-color .4s ease}
-.pw-hi{background:linear-gradient(90deg,#10b981,#34d399)}
-.pw-mid{background:linear-gradient(90deg,#d97706,#fbbf24)}
-.pw-low{background:linear-gradient(90deg,#e11d48,#fb7185)}
-.pw-val{font-family:'JetBrains Mono',monospace;font-weight:700;color:#f8fafc}
-.pw-mini{margin-top:3px;font-size:10px}
-.pw-mini-lbl{display:flex;justify-content:space-between;color:#bae6fd;font-family:'JetBrains Mono',monospace;font-size:9.5px}
-.pw-btns{display:flex;gap:4px;margin-top:6px}
-.pw-btns button{flex:1;padding:4px 6px;border-radius:6px;background:#1e293b;border:1px solid rgba(255,255,255,.14);color:#e2e8f0;font-weight:700;font-size:10px;cursor:pointer}
-.pw-btns button:hover{background:#334155;color:#fde68a}
-.pw-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;font-size:10px}
-.pw-grid label{display:flex;flex-direction:column;gap:2px;color:#cbd5e1}
-.pw-in{width:100%;background:#020617;border:1px solid #334155;border-radius:6px;padding:4px 6px;color:#f8fafc;font-family:'JetBrains Mono',monospace;font-size:11px}
-.pw-pop-card,.pw-client-pop{margin:6px 0;padding:6px 8px;border-radius:8px;background:rgba(2,6,23,.75);border:1px solid rgba(212,167,63,.35);font-size:10.5px}
-.pw-cost-row{display:flex;justify-content:space-between;align-items:center;margin-top:5px;padding-top:4px;border-top:1px solid rgba(255,255,255,.1)}
-.pw-tag{display:inline-block;padding:1px 6px;border-radius:999px;font-size:9.5px;font-weight:700;margin-bottom:4px}
-.pw-tag-reclaim{background:rgba(16,185,129,.2);color:#6ee7b7;border:1px solid rgba(16,185,129,.4)}
-.pw-tag-core{background:rgba(245,158,11,.18);color:#fcd34d;border:1px solid rgba(245,158,11,.35)}
-.pw-lost-list{max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;margin-top:6px}
-.pw-lost-item{padding:5px 6px;border-radius:6px;background:rgba(2,6,23,.65);border:1px solid rgba(244,63,94,.28);display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10px}
-.pw-lost-acts{display:flex;gap:3px;flex-shrink:0}
-.pw-lost-acts button{padding:3px 6px;border-radius:5px;font-weight:700;font-size:9.5px;cursor:pointer;border:1px solid rgba(255,255,255,.15)}
-.pw-settings{border:1px solid rgba(212,167,63,.4);border-radius:8px;padding:6px 8px;background:rgba(15,23,42,.65)}
-.pw-settings>summary{cursor:pointer;font-weight:700;color:#fde68a;font-size:11px;list-style:none;display:flex;justify-content:space-between;align-items:center}
-.pw-settings>summary::-webkit-details-marker{display:none}
-.pw-badge-on{background:rgba(16,185,129,.2);color:#6ee7b7;padding:1px 6px;border-radius:999px;font-size:9.5px}
-.pw-badge-off{background:rgba(148,163,184,.2);color:#cbd5e1;padding:1px 6px;border-radius:999px;font-size:9.5px}
+
+<style>
+.pw-line{display:flex;gap:4px;align-items:baseline;font-size:11px;margin-top:4px}.pw-line b{color:#ffd35a}.pw-line span{color:#94a3b8}
+.pw-bar{height:7px;border-radius:4px;background:#0b0f15;overflow:hidden;margin-bottom:4px}.pw-bar i{display:block;height:100%;background:linear-gradient(90deg,#d4a73f,#ffe27a)}
+.pw-ok{color:#86efac;font-weight:700}.pw-no{color:#fca5a5;font-weight:700}
+.pw-lost{display:flex;justify-content:space-between;gap:6px;padding:4px 0;font-size:11px}.pw-lost button{border:1px solid #d4a73f;border-radius:6px;padding:2px 8px;color:#ffe29a}
+.req-pin{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;cursor:pointer}.req-pin>div{display:flex;align-items:center;gap:5px;white-space:nowrap;padding:4px 8px;border-radius:8px;background:#7f1d1d;border:2px solid #fbbf24;color:#fff;font:800 11px Inter,sans-serif;box-shadow:0 4px 0 #000}.req-pin>div::after{content:'';position:absolute;left:50%;bottom:-9px;margin-left:-6px;border:6px solid transparent;border-top-color:#fbbf24;border-bottom:0}.req-pin img,.req-pin i{width:26px;height:17px;object-fit:cover;border-radius:2px}.req-pin.wait{opacity:.7}
+#req-chip{position:fixed;left:10px;top:70px;z-index:1045;padding:8px 12px;font-size:12px}#req-chip[hidden],body.client #req-chip{display:none}
+#pw-chip{position:fixed;left:50%;transform:translateX(-50%);top:70px;z-index:1045;padding:6px 12px;font-size:11px}#pw-chip[hidden]{display:none}
 </style>
-
-<script id="power-system">
-/* ===== SISTEM POWER NEGARA (Cost jarak ibukota, Regen live, Rebut Balik) ===== */
-(function () {
-  const DEFAULT_POWER_CFG = {
-    enabled: true,
-    defaultMax: 1000,
-    regenPerHour: 60,     // 60/jam = 1/menit (~16j 40m dari 0 ke 1000)
-    baseCost: 50,         // biaya wilayah terjauh dari ibukota
-    nearCost: 280,        // biaya wilayah dekat ibukota
-    capitalCost: 450,     // biaya ibukota (meruntuhkan negara)
-    neutralCost: 40,      // biaya klaim wilayah netral
-    curve: 1.4,           // >1 = lonjakan biaya lebih tajam dekat ibukota
-    radiusMode: 'auto',   // 'auto' ikut ukuran negara, 'fixed' pakai maxDistKm
-    maxDistKm: 1000,
-    reclaimFactor: 1.0    // 1.0 = sama, 0.8 = diskon 20% saat rebut balik wilayah asli
-  };
-
-  let powerBypass = 0;
-
-  const powerCfg = () => ({ ...DEFAULT_POWER_CFG, ...(state.powerCfg || {}) });
-  const isPowerEnforced = () => !CLIENT && !PLAYING && !!powerCfg().enabled;
-
-  function getMaxPower(c) {
-    const cfg = powerCfg();
-    const raw = (c && c.powerMax !== undefined && c.powerMax !== null && c.powerMax !== '') ? c.powerMax : cfg.defaultMax;
-    return Math.max(1, Math.round(Number(raw) || DEFAULT_POWER_CFG.defaultMax));
+<button id="req-chip" class="glass" hidden onclick="openPower()"></button>
+<div id="pw-chip" class="glass" hidden></div>
+<div id="modal-power" class="modal-backdrop is-closed" onclick="backdropClose(event,'modal-power')">
+  <div class="glass rounded-2xl max-w-sm w-full p-4 text-xs"><div class="flex justify-between items-center mb-2"><b class="text-amber-400 text-base">⚡ Power negara</b><button class="px-3 py-1 rounded-lg bg-slate-800" onclick="closeModal('modal-power')">Tutup</button></div>
+    <p class="mb-2 text-slate-300">Maksimum = 1.000 + 50 per wilayah (jajahan/boneka 25), paling tinggi 50.000. Terisi mulai 100 per menit, makin besar makin cepat. Ibukota = 75% power maksimum pemiliknya, makin jauh makin murah, jajahan paling murah.</p>
+    <div id="pw-list" class="overflow-y-auto" style="max-height:55vh"></div></div>
+</div>
+<script>
+/* ===== muat cepat: peta dan riwayat dipisah, member menyimpan salinan di HP ===== */
+const HIST_FILE='riwayat.json';
+async function fetchFile(name,onSize){
+  let r=await api([...repoDir,name].join('/'),RAW).catch(()=>null);
+  if (!r?.ok) r=await fetch(name,{cache:'no-cache'});
+  if (!r.ok) throw new Error(name+' belum ada di server');
+  if (!r.body || !onSize) return r.json();
+  const reader=r.body.getReader(), parts=[]; let got=0;
+  for (;;) { const {done,value}=await reader.read(); if (done) break; parts.push(value); got+=value.length; onSize((got/1048576).toFixed(1)); }
+  return JSON.parse(await new Blob(parts).text());
+}
+download=()=>fetchFile(DATA_FILE,CLIENT?mb=>{ $('client-text').textContent=`Mengunduh peta ${mb} MB...`; }:null);
+const getHistory=()=>fetchFile(HIST_FILE).catch(()=>null);
+function applyServer(d){
+  const {countries,cities,...other}=d.state;
+  Object.assign(cityGeo,d.cityGeo||{}); serverData=d;
+  applyNow({full:true,ids:Object.keys(countries),changed:Object.values(structuredClone(countries)),cities:structuredClone(cities),other}); renderLeftDrawer();
+}
+showShared=async function(force){
+  if (loading||memberPlaying) return; loading=true; lastCheck=Date.now();
+  const say=t=>$('client-text').textContent=t;
+  try {
+    if (!serverData) { const c=await kvGet('member'); if (c?.data) { applyServer(c.data); seenSha=c.sha; say('Peta tersimpan, mengecek yang baru...'); } }
+    const sha=await remoteSha().catch(()=>'');
+    if (!serverData || !sha || sha!==seenSha || force===true) {
+      const d=await download();
+      if (!serverData || d.stamp!==serverData.stamp) applyServer(d);
+      seenSha=sha; kvPut('member',{sha,data:d});
+    }
+    say(`Peta terbaru, dicek ${new Date().toLocaleTimeString('id-ID')}`);
+  } catch(e){ console.warn(e); say(serverData?'Server belum terjangkau, menampilkan peta terakhir':'Belum bisa memuat: '+e.message); if (!serverData) setTimeout(()=>showShared(),8000); }
+  finally { loading=false; }
+};
+/* riwayat baru diunduh saat diminta */
+const replayBefore=memberReplay;
+memberReplay=async function(){
+  if (serverData && !serverData.history) { $('client-text').textContent='Mengunduh riwayat...'; serverData.history=await getHistory(); }
+  return replayBefore();
+};
+/* riwayat diunggah terpisah, paling sering sekali per 30 menit kecuali tombol SIMPAN ditekan */
+let histAt=0;
+async function publishHistory(auto){
+  if (auto===true && Date.now()-histAt<1800000) return;
+  try {
+    step('Riwayat...'); history_=await appendHistory(history_||await kvGet('history')||await getHistory()); kvPut('history',history_);
+    const list=await api(repoDir.join('/'),JSN).then(r=>r.json()), sha=list.find(f=>f.name===HIST_FILE)?.sha;
+    const put=await api([...repoDir,HIST_FILE].join('/'),JSN,{method:'PUT',body:JSON.stringify({message:'Perbarui riwayat',content:await base64(new Blob([JSON.stringify(history_,round4)])),sha})});
+    if (put.ok) histAt=Date.now();
+  } catch(e){ console.warn('Riwayat belum terunggah:',e); }
+}
+/* ===== POWER NEGARA ===== */
+const PW={base:1000,own:50,sub:25,cap:50000,regen:100};
+const pwOn=()=>state.powerOff!==true;
+const key2=(x,y)=>x.toFixed(2)+','+y.toFixed(2);
+let pwSig=[], pwCount=new Map();
+/* jumlah provinsi tiap negara, dihitung dari titik provinsi di peta ini */
+function regionCounts(){
+  const list=Object.values(state.countries), unitOwner=new Map(state.cities.filter(t=>t.unit).map(t=>[key2(t.lng,t.lat),t.ownerId]));
+  const sig=[state.regionPts, [...unitOwner].join(), ...list.map(c=>c.geojson)];
+  if (sig.length===pwSig.length && sig.every((v,i)=>v===pwSig[i])) return pwCount;
+  pwSig=sig; pwCount=new Map(); const idx=countryIndex();
+  for (const [lng,lat] of state.regionPts||[...unitOwner.keys()].map(k=>k.split(',').map(Number))) {
+    const o=unitOwner.get(key2(lng,lat))||ownerAt({lng,lat},idx); if (o) pwCount.set(o,(pwCount.get(o)||0)+1);
   }
-
-  function getRegenRate(c) {
-    const cfg = powerCfg();
-    const raw = (c && c.powerRegen !== undefined && c.powerRegen !== null && c.powerRegen !== '') ? c.powerRegen : cfg.regenPerHour;
-    const n = Number(raw);
-    return Number.isFinite(n) && n >= 0 ? n : DEFAULT_POWER_CFG.regenPerHour;
-  }
-
-  function getLivePower(c, now = Date.now()) {
-    if (!c) return 0;
-    const max = getMaxPower(c);
-    const base = (c.power === undefined || c.power === null || isNaN(c.power)) ? max : Number(c.power);
-    if (PLAYING) return Math.max(0, Math.min(max, base));
-    if (base >= max) return max;
-    const rate = getRegenRate(c);
-    const at = Number(c.powerAt) || now;
-    const elapsedHrs = Math.max(0, (now - at) / 3600000);
-    return Math.max(0, Math.min(max, base + elapsedHrs * rate));
-  }
-
-  function powerTierClass(pct) {
-    if (pct >= 60) return 'pw-hi';
-    if (pct >= 30) return 'pw-mid';
-    return 'pw-low';
-  }
-
-  function formatEta(missing, ratePerHour) {
-    if (missing <= 0) return '';
-    if (!ratePerHour || ratePerHour <= 0) return 'regen mati';
-    const totalMin = Math.ceil((missing / ratePerHour) * 60);
-    if (totalMin < 60) return `${totalMin} mnt`;
-    const h = Math.floor(totalMin / 60);
-    const m = totalMin % 60;
-    if (h < 48) return m ? `${h}j ${m}m` : `${h}j`;
-    const d = Math.floor(h / 24);
-    const rh = h % 24;
-    return rh ? `${d}h ${rh}j` : `${d}h`;
-  }
-
-  function freezeAllPowers(now = Date.now()) {
-    Object.values(state.countries).forEach(c => {
-      const max = getMaxPower(c);
-      if (c.power !== undefined && c.power < max) {
-        c.power = Math.round(getLivePower(c, now) * 10) / 10;
-        c.powerAt = now;
-      }
+  return pwCount;
+}
+const isSub=c=>c.status!=='merdeka' && !!state.countries[c.overlordId];
+function maxPower(c){
+  const n=regionCounts(); let v=PW.base+(n.get(c.id)||0)*(isSub(c)?PW.sub:PW.own);
+  Object.values(state.countries).forEach(x=>{ if (isSub(x)&&x.overlordId===c.id) v+=(n.get(x.id)||0)*PW.sub; });
+  return Math.min(PW.cap,v);
+}
+/* makin besar power maksimum, makin cepat terisi: 100/menit di 1.000, sekitar 1.080 di 50.000 */
+const regenOf=c=>PW.regen+Math.round((maxPower(c)-PW.base)/50);
+function livePower(c){
+  const max=maxPower(c); if (c.power===undefined) return max;
+  const mins=PLAYING?0:Math.max(0,(Date.now()-(c.powerAt||Date.now()))/60000);
+  return Math.floor(Math.max(0,Math.min(max,c.power+mins*regenOf(c))));
+}
+const spend=(c,n)=>{ c.power=Math.max(0,livePower(c)-n); c.powerAt=Date.now(); };
+/* daratan utama = gugusan pulau/daratan yang memuat ibukota */
+const landCache=new WeakMap();
+function landsOf(g){
+  if (!landCache.has(g)) {
+    const groups=[];
+    extractPolygons(g.geometry).forEach(p=>{
+      let m={box:turf.bbox({type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:p}})};
+      for (let i=groups.length-1;i>=0;i--) { const b=groups[i].box;
+        if (boxGapKm(b,m.box)<=120) { m={box:[Math.min(b[0],m.box[0]),Math.min(b[1],m.box[1]),Math.max(b[2],m.box[2]),Math.max(b[3],m.box[3])]}; groups.splice(i,1); i=groups.length; } }
+      groups.push(m);
     });
+    landCache.set(g,groups);
   }
+  return landCache.get(g);
+}
+const landNear=(groups,t)=>groups.reduce((best,x)=>boxGapKm(x.box,[t.lng,t.lat,t.lng,t.lat])<boxGapKm(best.box,[t.lng,t.lat,t.lng,t.lat])?x:best,groups[0]);
+/* ibukota = 75% power maksimum pemiliknya; makin jauh makin murah */
+const coloniesWithLand=d=>Object.values(state.countries).filter(x=>isSub(x)&&x.overlordId===d.id&&(regionCounts().get(x.id)||0)>0);
+function captureCost(ct,a){
+  const d=state.countries[ct.ownerId]; if (!d) return 50;
+  const max=maxPower(d), cap=state.cities.find(t=>t.id===d.capitalId);
+  if (d.capitalId===ct.id) return Math.round(max*.75);
+  if (!cap||!d.geojson) return Math.round(max*.25);
+  const groups=landsOf(d.geojson), home=groups.length&&landNear(groups,cap);
+  if (!home || landNear(groups,ct)!==home) return Math.round(max*.08); /* seberang lautan: murah */
+  const b=home.box, radius=Math.max(150,...[[b[0],b[1]],[b[0],b[3]],[b[2],b[1]],[b[2],b[3]]].map(q=>kmBetween(q,[cap.lng,cap.lat])))*.8;
+  const near=Math.max(0,1-kmBetween([ct.lng,ct.lat],[cap.lng,cap.lat])/radius);
+  return Math.round(max*(.15+.45*near));
+}
+/* jajahan yang kehilangan wilayah ikut memotong power induknya */
+function cutOverlord(colony,lordId,countBefore,attackerId){
+  const lord=state.countries[lordId]; if (!lord||lordId===attackerId) return;
+  const lost=countBefore-(state.countries[colony]?regionCounts().get(colony)||0:0);
+  if (lost>0) { spend(lord,lost*PW.sub); toast(`${lord.name} ikut kehilangan ${lost*PW.sub} power.`,'warn'); }
+}
+const waitText=(c,cost)=>cost>maxPower(c)?'melebihi power maksimalmu':`tunggu ${Math.ceil((cost-livePower(c))/regenOf(c))} menit`;
 
-  function updatePowerCfg(patch) {
-    if (locked()) return;
-    pushUndo();
-    if ('regenPerHour' in patch || 'defaultMax' in patch) freezeAllPowers();
-    state.powerCfg = { ...powerCfg(), ...patch };
-    renderAll();
-    scheduleSave();
-  }
+let pwBusy=false, pwInside=0;
+const capBefore=executeCityCapture;
+executeCityCapture=async function(cityId,attId,radius){
+  const ct=state.cities.find(t=>t.id===cityId), a=state.countries[attId];
+  if (locked()||!pwOn()||freeMode||!ct||!a||ct.ownerId===attId) return capBefore(cityId,attId,radius);
+  if (pwBusy) return toast('Tunggu serangan sebelumnya selesai.','warn');
+  const cost=captureCost(ct,a), before=ct.ownerId;
+  if (livePower(a)<cost) return toast(`Power ${a.name} kurang: butuh ${cost}, punya ${livePower(a)}, ${waitText(a,cost)}.`,'warn');
+  pwBusy=true; pwInside++;
+  const owner=state.countries[before], lordId=owner&&isSub(owner)?owner.overlordId:null, countBefore=regionCounts().get(before)||0;
+  try { await capBefore(cityId,attId,radius); }
+  finally { pwBusy=false; pwInside--; }
+  const now=state.countries[attId];
+  if (now && ct.ownerId===attId) { spend(now,cost); if (state.countries[before]&&!ct.coreOwnerId) ct.coreOwnerId=before; if (lordId) cutOverlord(before,lordId,countBefore,attId); scheduleSave(); renderAll(); toast(`-${cost} power ${now.name}. Sisa ${livePower(now)}.`); }
+};
+const annexBefore=annexCountry;
+annexCountry=function(attId,defId){
+  const a=state.countries[attId], d=state.countries[defId];
+  if (locked()||!pwOn()||pwInside||quiet||freeMode||!a||!d) return annexBefore(attId,defId);
+  const cost=Math.round(maxPower(d)*.75), lordId=isSub(d)?d.overlordId:null, countBefore=regionCounts().get(defId)||0;
+  if (livePower(a)<cost) { toast(`Aneksasi butuh ${cost} power, ${a.name} punya ${livePower(a)}.`,'warn'); return false; }
+  const ok=annexBefore(attId,defId); if (ok) { spend(a,cost); if (lordId) cutOverlord(defId,lordId,countBefore,attId); scheduleSave(); }
+  return ok;
+};
 
-  function setCountryPower(countryId, val, logMsg) {
-    const c = state.countries[countryId];
-    if (!c || locked()) return;
-    pushUndo();
-    const max = getMaxPower(c);
-    c.power = Math.max(0, Math.min(max, Math.round(Number(val) * 10) / 10));
-    c.powerAt = Date.now();
-    if (logMsg) addLog(logMsg);
-    renderAll();
-    scheduleSave();
-  }
+/* --- tampilan --- */
+const pwBar=c=>{ const p=livePower(c), m=maxPower(c); return `<div data-pw="${c.id}"><div class="pw-line"><b>⚡ ${p.toLocaleString('id-ID')}</b><span>/ ${m.toLocaleString('id-ID')} · +${regenOf(c)}/mnt</span></div><div class="pw-bar"><i style="width:${p/m*100}%"></i></div></div>`; };
+function popupCost(){
+  const sel=$('pop-attacker'); if (!sel?.parentElement || !pwOn()) return;
+  const ct=state.cities.find(t=>t.id===sel.dataset.city), a=state.countries[sel.value]; if (!ct||!a) return;
+  let box=$('pw-pop'); if (!box) { box=document.createElement('div'); box.id='pw-pop'; sel.after(box); }
+  const cost=captureCost(ct,a);
+  box.innerHTML=ct.ownerId===a.id?pwBar(a):`${pwBar(a)}<div class="${livePower(a)<cost?'pw-no':'pw-ok'}">Biaya ${cost}${livePower(a)<cost?', '+waitText(a,cost):''}</div>`;
+}
+const popupBefore=openCityPopup;
+openCityPopup=function(ct){
+  popupBefore(ct);
+  const sel=$('pop-attacker');
+  if (sel) { sel.dataset.city=ct.id; sel.addEventListener('change',popupCost); popupCost(); }
+  else if (CLIENT && state.countries[ct.ownerId]) void 0;
+};
+const inspectorPw=renderRightInspector;
+renderRightInspector=function(){
+  inspectorPw();
+  const c=state.countries[selectedCountryId], body=$('right-inspector-body'); if (!c||!pwOn()) return;
+  const lost=state.cities.filter(t=>t.coreOwnerId===c.id && t.ownerId!==c.id && state.countries[t.ownerId]);
+  body.insertAdjacentHTML('afterbegin',pwBar(c)+(lost.length?`<details class="mb-2"><summary class="wide-btn">Wilayah hilang (${lost.length})</summary>${lost.map(t=>`<div class="pw-lost"><span>${esc(t.name)} · ${esc(state.countries[t.ownerId].name)}</span>${CLIENT?`<b>${captureCost(t,c)}</b>`:`<button onclick="executeCityCapture('${t.id}','${c.id}')">Rebut ${captureCost(t,c)}</button>`}</div>`).join('')}</details>`:''));
+};
+function openPower(){
+  const rows=Object.values(state.countries).map(c=>[c,maxPower(c)]).sort((a,b)=>b[1]-a[1]).slice(0,40);
+  $('pw-list').innerHTML=(CLIENT?'':`<label class="flex gap-2 mb-2"><input type="checkbox" ${pwOn()?'checked':''} onchange="setPowerMode(this.checked)"> Sistem power aktif</label>`)
+    +(CLIENT?'':`<div class="mb-2"><b>Permintaan serangan</b><textarea id="req-paste" class="war-in w-full" rows="2" placeholder="Tempel pesan dari member"></textarea><button class="wide-btn" onclick="addRequest(document.getElementById('req-paste').value)">Pasang penanda</button></div>`)
+    +(state.regionPts?'':'<p class="mb-2 text-amber-300">Jumlah wilayah masih dihitung, angka maksimum bisa naik.</p>')
+    +rows.map(([c])=>`<div class="mb-2"><div>${esc(c.name)}</div>${pwBar(c)}</div>`).join('');
+  openModal('modal-power');
+}
+function setPowerMode(on){ if (locked()) return; pushUndo(); state.powerOff=!on; scheduleSave(); renderAll(); openPower(); }
+setInterval(()=>{ if (document.hidden) return; document.querySelectorAll('[data-pw]').forEach(el=>{ const c=state.countries[el.dataset.pw]; if (!c) return; const p=livePower(c), m=maxPower(c); el.querySelector('b').textContent='⚡ '+p.toLocaleString('id-ID'); el.querySelector('i').style.width=p/m*100+'%'; }); },3000);
+EXTRA.unshift([/^power\s+(on|off)$/i,'power on/off','Nyalakan atau matikan power',m=>setPowerMode(m[1].toLowerCase()==='on')],[/^power$/i,'power','Peringkat power',()=>openPower(),1]);
+CMDS.push(['power','Peringkat power negara']);
 
-  function setCountryPowerOpt(countryId, field, rawVal) {
-    const c = state.countries[countryId];
-    if (!c || locked()) return;
-    pushUndo();
-    const now = Date.now();
-    if (c.power !== undefined) {
-      c.power = Math.round(getLivePower(c, now) * 10) / 10;
-      c.powerAt = now;
-    }
-    if (rawVal === '' || rawVal === null) {
-      delete c[field];
-    } else {
-      const n = Number(rawVal);
-      if (!Number.isFinite(n)) return;
-      c[field] = field === 'powerMax' ? Math.max(1, Math.round(n)) : Math.max(0, n);
-    }
-    if (c.power !== undefined && c.power > getMaxPower(c)) c.power = getMaxPower(c);
-    renderAll();
-    scheduleSave();
-  }
-
-  function resetAllPowers() {
-    if (locked()) return;
-    pushUndo();
-    const now = Date.now();
-    Object.values(state.countries).forEach(c => {
-      c.power = getMaxPower(c);
-      c.powerAt = now;
-    });
-    addLog('⚡ Power seluruh negara dipulihkan penuh (100%).');
-    renderAll();
-    scheduleSave();
-    toast('Semua negara kembali 100% Power.', 'success');
-  }
-
-  function recordCoreOwner(ct, prevOwnerId) {
-    if (!ct || !prevOwnerId || !state.countries[prevOwnerId]) return;
-    if (!ct.coreOwnerId) ct.coreOwnerId = prevOwnerId;
-  }
-
-  function lostCitiesOf(c) {
-    if (!c) return [];
-    return state.cities.filter(t => t.coreOwnerId === c.id && t.ownerId !== c.id && state.countries[t.ownerId]);
-  }
-
-  function defenderRadiusKm(d) {
-    const cfg = powerCfg();
-    if (cfg.radiusMode === 'fixed') return Math.max(50, Number(cfg.maxDistKm) || 1000);
-    if (d && d.geojson && d.geojson.geometry) {
-      try {
-        const b = turf.bbox(d.geojson);
-        const midLat = (b[1] + b[3]) / 2;
-        const w = kmBetween([b[0], midLat], [b[2], midLat]);
-        const h = kmBetween([b[0], b[1]], [b[0], b[3]]);
-        const diag = Math.hypot(w, h);
-        return Math.max(300, Math.min(1600, Math.round(diag * 0.55)));
-      } catch (e) {}
-    }
-    return 1000;
-  }
-
-  function calcCaptureCost(ct, attacker) {
-    const cfg = powerCfg();
-    const d = (ct && ct.ownerId) ? state.countries[ct.ownerId] : null;
-    if (!d) {
-      return { cost: Math.max(0, Math.round(cfg.neutralCost)), distKm: null, isCapital: false, isNeutral: true, isReclaim: false, maxDist: null, capName: null, defender: null };
-    }
-    if (attacker && d.id === attacker.id) {
-      return { cost: 0, distKm: 0, isCapital: d.capitalId === ct.id, isNeutral: false, isReclaim: false, maxDist: null, capName: null, defender: d };
-    }
-    const isReclaim = !!(attacker && ct.coreOwnerId && ct.coreOwnerId === attacker.id);
-    const factor = isReclaim ? Math.max(0.1, Number(cfg.reclaimFactor) || 1) : 1;
-
-    if (d.capitalId && d.capitalId === ct.id) {
-      return {
-        cost: Math.max(0, Math.round(cfg.capitalCost * factor)),
-        distKm: 0, isCapital: true, isNeutral: false, isReclaim,
-        maxDist: null, capName: ct.name, defender: d
-      };
-    }
-
-    let cap = d.capitalId ? state.cities.find(x => x.id === d.capitalId) : null;
-    let capCoords = cap ? [cap.lng, cap.lat] : null;
-    let capName = cap ? cap.name : null;
-    if (!capCoords && d.geojson && d.geojson.geometry) {
-      try {
-        capCoords = turf.pointOnFeature(d.geojson).geometry.coordinates;
-        capName = 'pusat ' + d.name;
-      } catch (e) {}
-    }
-    if (!capCoords) {
-      return {
-        cost: Math.max(0, Math.round(((cfg.baseCost + cfg.nearCost) / 2) * factor)),
-        distKm: null, isCapital: false, isNeutral: false, isReclaim, maxDist: null, capName: null, defender: d
-      };
-    }
-
-    const distKm = Math.round(kmBetween([ct.lng, ct.lat], capCoords));
-    const maxDist = defenderRadiusKm(d);
-    const ratio = Math.max(0, Math.min(1, 1 - distKm / maxDist));
-    const curve = Math.max(0.2, Number(cfg.curve) || 1.4);
-    const raw = cfg.baseCost + (cfg.nearCost - cfg.baseCost) * Math.pow(ratio, curve);
-    return {
-      cost: Math.max(0, Math.round(raw * factor)),
-      distKm, isCapital: false, isNeutral: false, isReclaim,
-      maxDist, capName, defender: d
-    };
-  }
-
-  function calcAnnexCost(attacker, defender) {
-    const cfg = powerCfg();
-    const defCities = state.cities.filter(t => t.ownerId === defender.id).length;
-    const raw = Number(cfg.capitalCost) + Math.min(350, defCities * 20);
-    return Math.min(getMaxPower(attacker), Math.max(0, Math.round(raw)));
-  }
-
-  function powerBarHtml(c, compact = false) {
-    const p = getLivePower(c);
-    const max = getMaxPower(c);
-    const rate = getRegenRate(c);
-    const pct = Math.max(0, Math.min(100, (p / max) * 100));
-    const tier = powerTierClass(pct);
-    const eta = p >= max ? 'Penuh' : (rate > 0 ? `Penuh dlm ~${formatEta(max - p, rate)}` : 'Regen mati');
-    const idAttr = esc(c.id);
-    if (compact) {
-      return `
-        <div class="mt-1">
-          <div class="pw-row text-[10px]">
-            <span class="text-amber-300 font-bold">⚡ Power</span>
-            <span class="pw-val" data-pw-id="${idAttr}" data-pw-role="val">${Math.floor(p)}/${max}</span>
-          </div>
-          <div class="pw-track pw-track-sm"><div class="pw-fill ${tier}" data-pw-id="${idAttr}" data-pw-role="bar" style="width:${pct}%"></div></div>
-        </div>`;
-    }
-    return `
-      <div class="pw-row">
-        <span class="font-bold text-amber-300">⚡ Power</span>
-        <span class="pw-val" data-pw-id="${idAttr}" data-pw-role="val">${Math.floor(p)}/${max}</span>
-      </div>
-      <div class="pw-track"><div class="pw-fill ${tier}" data-pw-id="${idAttr}" data-pw-role="bar" style="width:${pct}%"></div></div>
-      <div class="pw-row text-[10px] text-slate-400 mt-1">
-        <span>+${rate}/jam</span>
-        <span data-pw-id="${idAttr}" data-pw-role="eta">${eta}</span>
-      </div>`;
-  }
-
-  function powerMiniListHtml(c) {
-    const p = getLivePower(c);
-    const max = getMaxPower(c);
-    const pct = Math.max(0, Math.min(100, (p / max) * 100));
-    const idAttr = esc(c.id);
-    return `
-      <div class="pw-mini">
-        <div class="pw-mini-lbl">
-          <span>⚡ Power</span>
-          <span data-pw-id="${idAttr}" data-pw-role="val">${Math.floor(p)}/${max}</span>
-        </div>
-        <div class="pw-track pw-track-sm"><div class="pw-fill ${powerTierClass(pct)}" data-pw-id="${idAttr}" data-pw-role="bar" style="width:${pct}%"></div></div>
-      </div>`;
-  }
-
-  function refreshPowerNode(node) {
-    const id = node.getAttribute('data-pw-id');
-    const role = node.getAttribute('data-pw-role');
-    const c = state.countries[id];
-    if (!c) return;
-    const p = getLivePower(c);
-    const max = getMaxPower(c);
-    const pct = Math.max(0, Math.min(100, (p / max) * 100));
-    if (role === 'val') node.textContent = `${Math.floor(p)}/${max}`;
-    else if (role === 'tt') node.textContent = `⚡ Power: ${Math.floor(p)}/${max}`;
-    else if (role === 'eta') {
-      const rate = getRegenRate(c);
-      node.textContent = p >= max ? 'Penuh' : (rate > 0 ? `Penuh dlm ~${formatEta(max - p, rate)}` : 'Regen mati');
-    } else if (role === 'bar') {
-      node.style.width = `${pct}%`;
-      node.classList.remove('pw-hi', 'pw-mid', 'pw-low');
-      node.classList.add(powerTierClass(pct));
-    }
-  }
-
-  window._pw = {
-    adj(id, delta) {
-      const c = state.countries[id]; if (!c) return;
-      const cur = getLivePower(c);
-      setCountryPower(id, cur + delta, `⚡ Power ${c.name} disesuaikan (${delta >= 0 ? '+' : ''}${delta}).`);
-    },
-    fill(id) {
-      const c = state.countries[id]; if (!c) return;
-      setCountryPower(id, getMaxPower(c), `⚡ Power ${c.name} dipulihkan penuh.`);
-    },
-    setOpt: setCountryPowerOpt,
-    cfg: updatePowerCfg,
-    resetAll: resetAllPowers,
-    focusCity(cityId) {
-      const t = state.cities.find(x => x.id === cityId);
-      if (!t) return;
-      map.setView([t.lat, t.lng], 7);
-      openCityPopup(t);
-    },
-    reclaim(cityId, attId) {
-      executeCityCapture(cityId, attId);
-    }
+/* --- hitung provinsi seluruh dunia sekali saja, hanya titiknya yang disimpan --- */
+async function countRegions(){
+  if (state.regionPts || locked()) return;
+  if (!worldIso) { loadWorldIso(); await until(()=>worldIso,30000); }
+  if (!worldIso) return;
+  const done=(await kvGet('regions'))||{}, isos=worldIso.map(f=>f.id).filter(i=>/^[A-Z]{3}$/.test(i)), chip=$('pw-chip');
+  let n=0, failed=0;
+  const one=async iso=>{
+    if (!done[iso]) try {
+      let r=await fetch(`https://www.geoboundaries.org/api/current/gbOpen/${iso}/ADM1/`); if (!r.ok) r=await fetch(`https://www.geoboundaries.org/api/current/gbOpen/${iso}/ADM0/`);
+      if (r.status===404) done[iso]=[];
+      else { const url=(await r.json()).simplifiedGeometryGeoJSON.replace(/^https:\/\/github\.com\/wmgeolab\/geoBoundaries\/raw\//,'https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/');
+        done[iso]=(await (await fetch(url)).json()).features.map(f=>turf.pointOnFeature(f).geometry.coordinates.map(v=>Math.round(v*100)/100)); }
+    } catch(e){ failed++; }
+    chip.hidden=false; chip.textContent=`Menghitung wilayah ${++n}/${isos.length}`;
   };
+  const queue=[...isos], worker=async()=>{ while (queue.length) { await one(queue.shift()); if (n%10===0) kvPut('regions',done); } };
+  await Promise.all([worker(),worker(),worker()]); kvPut('regions',done); chip.hidden=true;
+  if (failed>isos.length*.1) return toast('Penghitungan wilayah belum lengkap, dilanjutkan saat peta dibuka lagi.','warn');
+  state.regionPts=Object.values(done).flat(); scheduleSave(); renderAll(); toast(`Selesai: ${state.regionPts.length} wilayah dihitung.`,'success');
+}
+window.addEventListener('load',()=>{ if (IS_ADMIN) { const w=setInterval(()=>{ if (Object.keys(state.countries).length) { clearInterval(w); setTimeout(countRegions,5000); } },1000); } });
+</script>
+<script>
+/* ===== admin: tambah wilayah tanpa biaya ===== */
+let freeMode=false;
+async function freeCapture(cityId,attId){
+  if (locked()) return;
+  const t=state.cities.find(x=>x.id===cityId), a=state.countries[attId];
+  if (!t||!a||t.ownerId===attId) return toast('Pilih negara lain sebagai penerima.','warn');
+  freeMode=true; try { await executeCityCapture(cityId,attId); } finally { freeMode=false; }
+}
 
-  const prevCapturePw = executeCityCapture;
-  executeCityCapture = async function (cityId, attId, radius) {
-    if (locked()) return;
-    prepCities();
-    const ct = state.cities.find(x => x.id === cityId);
-    const a = state.countries[attId];
-    if (!ct || !a || ct.ownerId === a.id) return prevCapturePw.apply(this, arguments);
-
-    const prevOwner = ct.ownerId;
-    const prevOwnerObj = prevOwner ? state.countries[prevOwner] : null;
-    const wasCapital = !!(prevOwnerObj && prevOwnerObj.capitalId === ct.id);
-    const enforce = isPowerEnforced() && powerBypass === 0;
-
-    let costInfo = null;
-    if (enforce) {
-      costInfo = calcCaptureCost(ct, a);
-      const avail = getLivePower(a);
-      if (avail < costInfo.cost) {
-        const miss = Math.ceil(costInfo.cost - avail);
-        const eta = formatEta(miss, getRegenRate(a));
-        toast(`Power ${a.name} tidak cukup! Butuh ${costInfo.cost}, punya ${Math.floor(avail)} (kurang ${miss}${eta ? ', ~' + eta : ''}).`, 'warn');
-        return false;
-      }
-    }
-
-    const res = await prevCapturePw.apply(this, arguments);
-
-    if (ct.ownerId === a.id && prevOwner !== a.id) {
-      recordCoreOwner(ct, prevOwner);
-      if (enforce && costInfo) {
-        const now = Date.now();
-        const liveNow = getLivePower(a, now);
-        a.power = Math.max(0, Math.round((liveNow - costInfo.cost) * 10) / 10);
-        a.powerAt = now;
-        const max = getMaxPower(a);
-        const verb = costInfo.isReclaim ? 'merebut balik' : (wasCapital ? 'meruntuhkan ibukota' : 'merebut');
-        addLog(`⚡ ${a.name} memakai ${costInfo.cost} Power untuk ${verb} ${ct.name} (sisa ${Math.floor(a.power)}/${max}).`);
-        renderAll();
-        scheduleSave();
-        toast(`⚡ -${costInfo.cost} Power • Sisa ${a.name}: ${Math.floor(a.power)}/${max}`, 'info');
-      } else {
-        scheduleSave();
-      }
-    }
-    return res;
-  };
-
-  const prevAnnexPw = annexCountry;
-  annexCountry = function (attId, defId) {
-    if (locked()) return false;
-    const a = state.countries[attId];
-    const d = state.countries[defId];
-    if (!a || !d || a.id === d.id || !isPowerEnforced() || powerBypass > 0 || quiet) {
-      return prevAnnexPw.apply(this, arguments);
-    }
-    const cost = calcAnnexCost(a, d);
-    const avail = getLivePower(a);
-    if (avail < cost) {
-      const miss = Math.ceil(cost - avail);
-      const eta = formatEta(miss, getRegenRate(a));
-      toast(`Power ${a.name} kurang untuk aneksasi ${d.name}! Butuh ${cost}, punya ${Math.floor(avail)} (kurang ${miss}${eta ? ', ~' + eta : ''}).`, 'warn');
-      return false;
-    }
-    const ok = prevAnnexPw.apply(this, arguments);
-    if (ok) {
-      const now = Date.now();
-      a.power = Math.max(0, Math.round((getLivePower(a, now) - cost) * 10) / 10);
-      a.powerAt = now;
-      addLog(`⚡ ${a.name} memakai ${cost} Power untuk menganeksasi ${d.name} (sisa ${Math.floor(a.power)}/${getMaxPower(a)}).`);
-      renderAll();
-      scheduleSave();
-      toast(`⚡ -${cost} Power • Sisa ${a.name}: ${Math.floor(a.power)}/${getMaxPower(a)}`, 'info');
-    }
-    return ok;
-  };
-
-  let popupRefresher = null;
-  const prevPopupPw = openCityPopup;
-  openCityPopup = function (ct) {
-    prepCities();
-    prevPopupPw(ct);
-    popupRefresher = null;
-    if (!ct) return;
-    const popEl = map && map._popup && typeof map._popup.getElement === 'function' ? map._popup.getElement() : null;
-    const contentEl = (popEl && popEl.querySelector('.leaflet-popup-content')) || document.querySelector('.leaflet-popup-content');
-    if (!contentEl) return;
-
-    if (CLIENT) {
-      const owner = ct.ownerId ? state.countries[ct.ownerId] : null;
-      if (owner) {
-        contentEl.insertAdjacentHTML('beforeend', `<div class="pw-client-pop">${powerBarHtml(owner, true)}</div>`);
-      }
-      return;
-    }
-
-    const sel = document.getElementById('pop-attacker');
-    const btn = contentEl.querySelector('button[onclick^="executeCityCapture"]');
-    if (!sel || !btn) return;
-
-    const box = document.createElement('div');
-    box.id = 'pop-power-box';
-    btn.parentNode.insertBefore(box, btn);
-
-    const refreshPopup = () => {
-      if (!document.body.contains(box)) { popupRefresher = null; return; }
-      const att = state.countries[sel.value];
-      if (!att) { box.innerHTML = ''; return; }
-      if (ct.ownerId === att.id) {
-        box.innerHTML = `<div class="pw-pop-card"><div class="text-[10px] text-slate-400">Sudah milik <b>${esc(att.name)}</b></div>${powerBarHtml(att, true)}</div>`;
-        btn.disabled = true;
-        btn.style.opacity = '0.45';
-        btn.textContent = 'Sudah dimiliki';
-        return;
-      }
-      const info = calcCaptureCost(ct, att);
-      const avail = getLivePower(att);
-      const enforce = isPowerEnforced();
-      const enough = !enforce || avail >= info.cost;
-      const miss = Math.max(0, info.cost - avail);
-      const eta = formatEta(miss, getRegenRate(att));
-      const coreCountry = ct.coreOwnerId && state.countries[ct.coreOwnerId];
-      const tag = info.isReclaim
-        ? `<span class="pw-tag pw-tag-reclaim">♻️ Rebut balik wilayah asli</span>`
-        : (coreCountry && coreCountry.id !== ct.ownerId ? `<span class="pw-tag pw-tag-core">Asal: ${esc(coreCountry.name)}</span>` : '');
-      const distRow = info.isNeutral
-        ? 'Wilayah netral'
-        : info.isCapital
-          ? `<span class="text-amber-300 font-bold">★ Ibukota ${esc(info.defender.name)} (runtuh!)</span>`
-          : (info.distKm !== null ? `${info.distKm.toLocaleString('id-ID')} km dari ${esc(info.capName || 'ibukota')}` : `Wilayah ${esc(info.defender?.name || '')}`);
-
-      box.innerHTML = `
-        <div class="pw-pop-card">
-          ${tag}
-          <div class="text-[10px] text-slate-300">${distRow}</div>
-          ${powerBarHtml(att, true)}
-          <div class="pw-cost-row">
-            <span>Biaya rebut</span>
-            <b class="${enough ? 'text-amber-300' : 'text-rose-400'}">${enforce ? `⚡ ${info.cost}` : 'Gratis (Power off)'}</b>
-          </div>
-          ${enforce ? (enough
-            ? `<div class="text-[10px] text-emerald-400 text-right">Sisa: ⚡ ${Math.floor(avail - info.cost)} / ${getMaxPower(att)}</div>`
-            : `<div class="text-[10px] text-rose-400 text-right">Kurang ${Math.ceil(miss)}${eta ? ' · tunggu ~' + eta : ''}</div>`
-          ) : ''}
-        </div>`;
-      btn.disabled = !enough;
-      btn.style.opacity = enough ? '1' : '0.45';
-      btn.textContent = enforce
-        ? (enough ? (info.isReclaim ? `Rebut balik (-${info.cost} ⚡)` : `Rebut kota (-${info.cost} ⚡)`) : `Power kurang (${Math.floor(avail)}/${info.cost})`)
-        : 'Rebut kota';
-    };
-
-    sel.addEventListener('change', refreshPopup);
-    popupRefresher = refreshPopup;
-    refreshPopup();
-  };
-
-  const prevCountriesPw = renderCountries;
-  renderCountries = function () {
-    prevCountriesPw.apply(this, arguments);
-    const list = Object.values(state.countries).filter(c => c.geojson && c.geojson.geometry);
-    countryLayerGroup.getLayers().forEach((l, i) => {
-      const t = l.getTooltip();
-      const c = list[i];
-      if (!t || !c) return;
-      const p = Math.floor(getLivePower(c));
-      const max = getMaxPower(c);
-      t.setContent(t.getContent() + `<div class="text-[10px] text-sky-300" data-pw-id="${esc(c.id)}" data-pw-role="tt">⚡ Power: ${p}/${max}</div>`);
-    });
-  };
-
-  const prevInspectorPw = renderRightInspector;
-  renderRightInspector = function () {
-    prevInspectorPw.apply(this, arguments);
-    const c = state.countries[selectedCountryId];
-    const body = document.getElementById('right-inspector-body');
-    if (!c || !body) return;
-
-    if (CLIENT) {
-      body.insertAdjacentHTML('beforeend', `<div class="pw-box mt-2">${powerBarHtml(c, false)}</div>`);
-      return;
-    }
-
-    const lost = lostCitiesOf(c);
-    const avail = getLivePower(c);
-    const lostHtml = lost.length ? `
-      <div class="mt-2 pt-2 border-t border-white/10">
-        <div class="text-[10px] font-bold text-rose-300">⚠️ Wilayah Direbut Lawan (${lost.length})</div>
-        <div class="pw-lost-list">
-          ${lost.map(t => {
-            const info = calcCaptureCost(t, c);
-            const ok = !isPowerEnforced() || avail >= info.cost;
-            const holder = state.countries[t.ownerId]?.name || 'Lawan';
-            return `
-              <div class="pw-lost-item">
-                <div class="min-w-0">
-                  <div class="font-bold text-slate-100 truncate">${esc(t.name)}</div>
-                  <div class="text-[9.5px] text-slate-400 truncate">Oleh ${esc(holder)} • <span class="${ok ? 'text-amber-300' : 'text-rose-400'}">⚡ ${info.cost}</span></div>
-                </div>
-                <div class="pw-lost-acts">
-                  <button type="button" class="bg-slate-800 text-slate-200" data-pw-focus="${esc(t.id)}">Lihat</button>
-                  <button type="button" class="${ok ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-400'}" data-pw-reclaim="${esc(t.id)}" data-pw-att="${esc(c.id)}">Rebut</button>
-                </div>
-              </div>`;
-          }).join('')}
-        </div>
-      </div>` : '';
-
-    const cid = esc(c.id);
-    const card = `
-      <div class="pw-box" id="pw-inspector-card">
-        ${powerBarHtml(c, false)}
-        <div class="pw-btns">
-          <button type="button" data-pw-adj="${cid}" data-d="-100">−100</button>
-          <button type="button" data-pw-adj="${cid}" data-d="100">+100</button>
-          <button type="button" data-pw-fill="${cid}">Penuh</button>
-        </div>
-        <div class="pw-grid">
-          <label>Maks (kosong = default)
-            <input class="pw-in" type="number" min="1" placeholder="${powerCfg().defaultMax}" value="${c.powerMax ?? ''}" data-pw-opt="powerMax" data-pw-c="${cid}">
-          </label>
-          <label>Regen/jam (kosong = default)
-            <input class="pw-in" type="number" min="0" step="1" placeholder="${powerCfg().regenPerHour}" value="${c.powerRegen ?? ''}" data-pw-opt="powerRegen" data-pw-c="${cid}">
-          </label>
-        </div>
-        ${lostHtml}
-      </div>`;
-
-    body.insertAdjacentHTML('afterbegin', card);
-    const cardEl = document.getElementById('pw-inspector-card');
-    if (!cardEl) return;
-    cardEl.querySelectorAll('[data-pw-adj]').forEach(b => b.onclick = () => window._pw.adj(b.dataset.pwAdj, Number(b.dataset.d)));
-    cardEl.querySelectorAll('[data-pw-fill]').forEach(b => b.onclick = () => window._pw.fill(b.dataset.pwFill));
-    cardEl.querySelectorAll('[data-pw-opt]').forEach(i => i.onchange = () => window._pw.setOpt(i.dataset.pwC, i.dataset.pwOpt, i.value.trim()));
-    cardEl.querySelectorAll('[data-pw-focus]').forEach(b => b.onclick = () => window._pw.focusCity(b.dataset.pwFocus));
-    cardEl.querySelectorAll('[data-pw-reclaim]').forEach(b => b.onclick = () => window._pw.reclaim(b.dataset.pwReclaim, b.dataset.pwAtt));
-  };
-
-  const prevDrawerPw = renderLeftDrawer;
-  renderLeftDrawer = function () {
-    prevDrawerPw.apply(this, arguments);
-    const body = document.getElementById('left-drawer-body');
-    if (!body) return;
-
-    if (leftTab === 'negara') {
-      body.querySelectorAll('button[onclick*="openRightInspector"]').forEach(btn => {
-        const m = (btn.getAttribute('onclick') || '').match(/openRightInspector\('([^']+)'\)/);
-        const c = m && state.countries[m[1]];
-        if (!c) return;
-        const slot = btn.querySelector('.flex-1') || btn;
-        slot.insertAdjacentHTML('beforeend', powerMiniListHtml(c));
-      });
-      return;
-    }
-
-    if (!CLIENT && leftTab === 'alat') {
-      const cfg = powerCfg();
-      const html = `
-        <details class="pw-settings mb-3" id="pw-alat-box">
-          <summary>
-            <span>⚡ Sistem Power</span>
-            <span class="${cfg.enabled ? 'pw-badge-on' : 'pw-badge-off'}">${cfg.enabled ? 'AKTIF' : 'MATI'}</span>
-          </summary>
-          <div class="mt-2 space-y-2 text-[11px]">
-            <label class="flex items-center justify-between gap-2 cursor-pointer">
-              <span>Aktifkan Cost Power</span>
-              <input type="checkbox" ${cfg.enabled ? 'checked' : ''} class="accent-amber-500 w-4 h-4" id="pw-cfg-enabled">
-            </label>
-            <div class="pw-grid">
-              <label>Power Awal/Maks<input class="pw-in" type="number" min="1" id="pw-cfg-defaultMax" value="${cfg.defaultMax}"></label>
-              <label>Regen / Jam (${(cfg.regenPerHour / 60).toFixed(1)}/mnt)<input class="pw-in" type="number" min="0" step="1" id="pw-cfg-regenPerHour" value="${cfg.regenPerHour}"></label>
-              <label>Cost Terjauh<input class="pw-in" type="number" min="0" id="pw-cfg-baseCost" value="${cfg.baseCost}"></label>
-              <label>Cost Dekat Ibukota<input class="pw-in" type="number" min="0" id="pw-cfg-nearCost" value="${cfg.nearCost}"></label>
-              <label>Cost Ibukota (Runtuh)<input class="pw-in" type="number" min="0" id="pw-cfg-capitalCost" value="${cfg.capitalCost}"></label>
-              <label>Cost Netral<input class="pw-in" type="number" min="0" id="pw-cfg-neutralCost" value="${cfg.neutralCost}"></label>
-              <label>Kurva Jarak<input class="pw-in" type="number" min="0.2" max="5" step="0.1" id="pw-cfg-curve" value="${cfg.curve}"></label>
-              <label>Pengali Rebut Balik<input class="pw-in" type="number" min="0.1" max="2" step="0.1" id="pw-cfg-reclaimFactor" value="${cfg.reclaimFactor}"></label>
-            </div>
-            <div class="pw-grid">
-              <label>Skala Jarak
-                <select class="pw-in" id="pw-cfg-radiusMode">
-                  <option value="auto" ${cfg.radiusMode === 'auto' ? 'selected' : ''}>Otomatis (ikut ukuran)</option>
-                  <option value="fixed" ${cfg.radiusMode === 'fixed' ? 'selected' : ''}>Tetap (km)</option>
-                </select>
-              </label>
-              <label>Jarak Maks (jika Tetap)<input class="pw-in" type="number" min="50" id="pw-cfg-maxDistKm" value="${cfg.maxDistKm}"></label>
-            </div>
-            <button type="button" class="wide-btn" id="pw-btn-reset-all">Pulihkan Semua Power (100%)</button>
-          </div>
-        </details>`;
-      body.insertAdjacentHTML('afterbegin', html);
-      const box = document.getElementById('pw-alat-box');
-      if (!box) return;
-      document.getElementById('pw-cfg-enabled').onchange = e => window._pw.cfg({ enabled: e.target.checked });
-      ['defaultMax','regenPerHour','baseCost','nearCost','capitalCost','neutralCost','curve','reclaimFactor','maxDistKm'].forEach(k => {
-        const el = document.getElementById('pw-cfg-' + k);
-        if (el) el.onchange = () => {
-          const v = Number(el.value);
-          if (Number.isFinite(v)) window._pw.cfg({ [k]: v });
-        };
-      });
-      document.getElementById('pw-cfg-radiusMode').onchange = e => window._pw.cfg({ radiusMode: e.target.value });
-      document.getElementById('pw-btn-reset-all').onclick = () => window._pw.resetAll();
-    }
-  };
-
-  const PW_CMDS = [
-    [/^power\s+(.+)$/i, 'power [Negara]', 'Cek Power & wilayah hilang', m => {
-      const c = C(m[1]); if (!c) return;
-      const p = Math.floor(getLivePower(c)), max = getMaxPower(c), rate = getRegenRate(c);
-      const eta = p >= max ? 'penuh' : (rate > 0 ? `penuh ~${formatEta(max - p, rate)}` : 'regen mati');
-      const lost = lostCitiesOf(c).length;
-      toast(`⚡ ${c.name}: ${p}/${max} (+${rate}/jam, ${eta})${lost ? ` • ${lost} wilayah hilang` : ''}`, 'info');
-      openRightInspector(c.id);
-    }, 1],
-    [/^(?:ranking|peringkat)\s+power$/i, 'ranking power', '10 negara dengan Power tertinggi', () => {
-      list(byName().map(c => [c, getLivePower(c)]).sort((a, b) => b[1] - a[1]).slice(0, 10)
-        .map(([c, v], i) => ['info ' + c.name, `#${i + 1}: ⚡ ${Math.floor(v)}/${getMaxPower(c)}`]));
-    }, 1],
-    [/^biaya\s+(.+?)\s+(?:rebut|merebut)\s+(.+)$/i, 'biaya [Negara] rebut [Kota]', 'Cek biaya Power tanpa menyerang', m => {
-      const a = C(m[1]), ct = findCityByName(m[2].trim());
-      if (!a) return;
-      if (!ct) return toast(`Kota "${m[2].trim()}" tidak ditemukan.`, 'error');
-      prepCities();
-      const info = calcCaptureCost(ct, a), avail = getLivePower(a);
-      const dist = info.isCapital ? '★ Ibukota' : (info.distKm !== null ? `${info.distKm} km dr ${info.capName}` : 'netral');
-      toast(`⚡ ${a.name} → ${ct.name} (${dist}): biaya ${info.cost}, punya ${Math.floor(avail)} (${avail >= info.cost ? 'CUKUP' : 'KURANG'})`, avail >= info.cost ? 'success' : 'warn');
-    }, 1],
-    [/^set\s+power\s+(.+?)\s+(\d+(?:\.\d+)?)$/i, 'set power [Negara] [angka]', 'Atur Power negara', m => {
-      const c = C(m[1]); if (!c) return;
-      setCountryPower(c.id, Number(m[2]), `⚡ Power ${c.name} diatur ke ${m[2]}.`);
-      toast(`Power ${c.name} = ${Math.floor(getLivePower(c))}/${getMaxPower(c)}`, 'success');
-    }],
-    [/^(tambah|kurangi|kurang)\s+power\s+(.+?)\s+(\d+(?:\.\d+)?)$/i, 'tambah power [Negara] [angka]', 'Tambah atau kurangi Power', m => {
-      const c = C(m[2]); if (!c) return;
-      const d = /^tambah/i.test(m[1]) ? Number(m[3]) : -Number(m[3]);
-      window._pw.adj(c.id, d);
-    }],
-    [/^max\s+power\s+(.+?)\s+(\d+)$/i, 'max power [Negara] [angka]', 'Atur batas maks Power negara', m => {
-      const c = C(m[1]); if (!c) return;
-      setCountryPowerOpt(c.id, 'powerMax', Number(m[2]));
-      toast(`Maks Power ${c.name} = ${getMaxPower(c)}.`, 'success');
-    }],
-    [/^regen\s+power\s+(.+?)\s+(default|\d+(?:\.\d+)?)$/i, 'regen power [Negara] [angka|default]', 'Atur regen/jam negara', m => {
-      const c = C(m[1]); if (!c) return;
-      setCountryPowerOpt(c.id, 'powerRegen', m[2].toLowerCase() === 'default' ? '' : Number(m[2]));
-      toast(`Regen Power ${c.name} = ${getRegenRate(c)}/jam.`, 'success');
-    }],
-    [/^(?:reset|pulihkan)\s+(?:semua\s+)?power$/i, 'reset power', 'Pulihkan Power semua negara ke 100%', () => resetAllPowers()],
-    [/^sistem\s+power\s+(on|off|nyala|mati)$/i, 'sistem power on/off', 'Nyalakan/matikan cost Power', m => {
-      const on = /^(on|nyala)$/i.test(m[1]);
-      updatePowerCfg({ enabled: on });
-      toast(`Sistem Power: ${on ? 'AKTIF' : 'MATI'}.`, 'info');
-    }]
-  ];
-  EXTRA.unshift(...PW_CMDS);
-  PW_CMDS.forEach(e => CMDS.push([e[1], e[2]]));
-
-  const prevRunPw = runSingleCommand;
-  runSingleCommand = async function (raw) {
-    const s = raw.trim().replace(/^\//, '');
-    if (/^(?:serahkan\s+.+?\s+ke\s+.+|gabung(?:kan)?\s+.+?\s+dan\s+.+?\s+(?:jadi|menjadi)\s+.+)$/i.test(s)) {
-      powerBypass++;
-      try { return await prevRunPw(raw); } finally { powerBypass--; }
-    }
-    const allM = s.match(/^(.+?)\s+rebut\s+semua\s+kota\s+(.+)$/i);
-    if (allM && isPowerEnforced()) {
-      const a = findCountryByName(allM[1].trim()), d = findCountryByName(allM[2].trim());
-      if (a && d && a !== d) {
-        prepCities();
-        const targets = state.cities.filter(t => t.ownerId === d.id);
-        if (!targets.length) return prevRunPw(raw);
-        const totalCost = Math.min(getMaxPower(a), targets.reduce((acc, t) => acc + calcCaptureCost(t, a).cost, 0));
-        const avail = getLivePower(a);
-        if (avail < totalCost) {
-          const eta = formatEta(totalCost - avail, getRegenRate(a));
-          return toast(`Power ${a.name} kurang! Butuh ${totalCost}, punya ${Math.floor(avail)}${eta ? ` (tunggu ~${eta})` : ''}.`, 'warn');
-        }
-        const res = await prevRunPw(raw);
-        if (targets.some(t => t.ownerId === a.id)) {
-          const now = Date.now();
-          a.power = Math.max(0, Math.round((getLivePower(a, now) - totalCost) * 10) / 10);
-          a.powerAt = now;
-          targets.forEach(t => { if (t.ownerId === a.id) recordCoreOwner(t, d.id); });
-          addLog(`⚡ ${a.name} memakai ${totalCost} Power untuk merebut semua kota ${d.name} (sisa ${Math.floor(a.power)}/${getMaxPower(a)}).`);
-          renderAll(); scheduleSave();
-        }
-        return res;
-      }
-    }
-    return prevRunPw(raw);
-  };
-
-  window.addEventListener('load', () => {
-    map.on('tooltipopen', ev => {
-      const el = ev.tooltip && ev.tooltip.getElement ? ev.tooltip.getElement() : null;
-      if (!el) return;
-      el.querySelectorAll('[data-pw-id]').forEach(refreshPowerNode);
-    });
-    setInterval(() => {
-      if (document.hidden) return;
-      document.querySelectorAll('[data-pw-id]').forEach(refreshPowerNode);
-      if (popupRefresher) popupRefresher();
-    }, 1000);
+/* ===== permintaan serangan: member mengirim lewat WhatsApp, admin menempelkannya ===== */
+const REQ_KEY='atlas_req';
+const myReqs=()=>{ try { return JSON.parse(localStorage.getItem(REQ_KEY))||[]; } catch(e){ return []; } };
+const packReq=r=>btoa(unescape(encodeURIComponent(JSON.stringify(r)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function readReq(text){
+  const m=String(text).match(/minta=([A-Za-z0-9_-]+)/); if (!m) return null;
+  try {
+    const r=JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')))));
+    if (!okId(r.by)||typeof r.city!=='string'||!Number.isFinite(r.lat)||!Number.isFinite(r.lng)) return null;
+    return {id:r.by+'|'+r.city,by:r.by,city:r.city.slice(0,80),name:String(r.name||'wilayah').slice(0,80),lat:r.lat,lng:r.lng};
+  } catch(e){ return null; }
+}
+function addRequest(text){
+  if (locked()) return;
+  const r=readReq(text); if (!r) return toast('Itu bukan pesan permintaan serangan.','warn');
+  if (!state.countries[r.by]) return toast('Negara penyerangnya sudah tidak ada.','warn');
+  state.requests=[...(state.requests||[]).filter(x=>x.id!==r.id),r].slice(-30);
+  scheduleSave(); renderAll(); toast(`Permintaan ${state.countries[r.by].name} menyerang ${r.name} dipasang.`,'success');
+}
+function sendRequest(){
+  const sel=$('req-country'), t=sel&&state.cities.find(x=>x.id===sel.dataset.city)||sel?.city, c=state.countries[sel?.value];
+  if (!t||!c) return toast('Pilih negaramu dulu.','warn');
+  const r={by:c.id,city:t.id,name:t.name,lat:t.lat,lng:t.lng};
+  localStorage.setItem('atlas_negaraku',c.id);
+  localStorage.setItem(REQ_KEY,JSON.stringify([...myReqs().filter(x=>x.id!==c.id+'|'+t.id),{...r,id:c.id+'|'+t.id,at:Date.now()}].slice(-5)));
+  const text=`⚔️ ${c.name} minta menyerang ${t.name}.\nAdmin, salin pesan ini lalu tempel di Power → Permintaan.\n${location.href.split(/[?#]/)[0].replace(/[^/]*$/,'')}admin.html?minta=${packReq(r)}`;
+  map.closePopup(); drawRequests();
+  window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank');
+}
+let reqLayer=null;
+function reqList(){
+  const sent=state.requests||[];
+  if (!CLIENT) return sent;
+  const mine=myReqs().filter(r=>Date.now()-r.at<86400000 && !sent.some(x=>x.id===r.id)).map(r=>({...r,waiting:true}));
+  return [...sent,...mine];
+}
+function drawRequests(){
+  if (!reqLayer) return;
+  reqLayer.clearLayers();
+  reqList().forEach(r=>{
+    const c=state.countries[r.by]; if (!c||!Number.isFinite(r.lat)||!Number.isFinite(r.lng)) return;
+    const src=flagSource(c), img=hasFlag(src)?`<img src="${src.flag}" alt="">`:`<i style="background:${/^#[0-9a-f]{6}$/i.test(c.color)?c.color:'#888'}"></i>`;
+    L.marker([r.lat,r.lng],{pane:'reqPane',icon:L.divIcon({className:'',iconSize:[0,0],html:`<div class="req-pin${r.waiting?' wait':''}"><div>${img}<b>⚔️ ${esc(c.name)}</b></div></div>`})})
+      .on('click',()=>openRequest(r.id)).addTo(reqLayer);
   });
-})();
+  const chip=$('req-chip'), n=(state.requests||[]).length; chip.hidden=CLIENT||!n; chip.textContent=`📨 ${n} permintaan`;
+}
+function openRequest(id){
+  const r=reqList().find(x=>x.id===id), c=r&&state.countries[r.by]; if (!c) return;
+  const t=state.cities.find(x=>x.id===r.city), cost=t&&pwOn()?captureCost(t,c):null;
+  L.popup().setLatLng([r.lat,r.lng]).setContent(`<div class="text-xs"><b class="text-amber-400">${esc(c.name)}</b> ingin menyerang <b>${esc(r.name)}</b>${cost?`<div>Biaya: ${cost} · power ${livePower(c)}</div>`:''}${
+    CLIENT?`<div>${r.waiting?'Menunggu dipasang admin.':'Sudah diterima admin.'}</div>`:`<button class="wide-btn" data-r="${esc(id)}" onclick="approveRequest(this.dataset.r)">Setujui dan rebut</button><button class="wide-btn" data-r="${esc(id)}" onclick="dropRequest(this.dataset.r)">Tolak</button>`}</div>`).openOn(map);
+}
+function dropRequest(id){ if (locked()) return; state.requests=(state.requests||[]).filter(x=>x.id!==id); map.closePopup(); scheduleSave(); renderAll(); }
+async function approveRequest(id){
+  const r=(state.requests||[]).find(x=>x.id===id); if (!r||locked()) return;
+  map.closePopup();
+  let t=state.cities.find(x=>x.id===r.city);
+  if (!t) { toast('Memuat wilayah...'); await unitsFor(turf.point([r.lng,r.lat])); const u=unitAt(r.lat,r.lng);
+    if (u) { t=savedFor(u); if (!t) { t={id:'u_'+u.key,unit:u.key,name:u.name,lat:u.lat,lng:u.lng,ownerId:ownerAt(u,countryIndex())}; state.cities.push(t); } memoVal=null; prepCities(); } }
+  if (!t) return toast('Wilayahnya belum bisa dimuat, coba lagi.','warn');
+  await executeCityCapture(t.id,r.by);
+  if (t.ownerId===r.by) dropRequest(id);
+}
+/* popup: admin dapat tombol gratis, member dapat tombol ajukan */
+const popupReq=openCityPopup;
+openCityPopup=function(t){
+  popupReq(t);
+  const sel=$('pop-attacker');
+  if (!CLIENT) { if (sel) sel.parentElement.insertAdjacentHTML('beforeend',`<button class="wide-btn" data-t="${esc(t.id)}" onclick="freeCapture(this.dataset.t,document.getElementById('pop-attacker').value)">Tambah wilayah tanpa biaya</button>`); return; }
+  const mine=localStorage.getItem('atlas_negaraku');
+  const opts=Object.values(state.countries).filter(c=>c.id!==t.ownerId).sort((a,b)=>a.name.localeCompare(b.name)).map(c=>`<option value="${c.id}" ${c.id===mine?'selected':''}>${esc(c.name)}</option>`).join('');
+  L.popup().setLatLng([t.lat,t.lng]).setContent(`<div class="text-xs" style="min-width:190px"><b class="text-amber-400">${esc(t.name)}</b><div>Pengelola: ${esc(state.countries[t.ownerId]?.name||'Netral')}</div>
+    <label>Negaramu<select id="req-country" class="w-full bg-slate-950 border border-slate-700 rounded p-1 my-1">${opts}</select></label><div id="req-cost"></div>
+    <button class="wide-btn" onclick="sendRequest()">⚔️ Minta serang (kirim ke admin)</button></div>`).openOn(map);
+  const s=$('req-country'); if (!s) return; s.city=t; s.dataset.city=t.id;
+  const show=()=>{ const c=state.countries[s.value]; $('req-cost').textContent=c?`Biaya ${captureCost(t,c)} · power ${livePower(c)}`:''; };
+  s.addEventListener('change',show); show();
+};
+const countriesReq=renderCountries;
+renderCountries=function(){ countriesReq.apply(this,arguments); try { drawRequests(); } catch(e){ console.warn(e); } };
+window.addEventListener('load',()=>{
+  map.createPane('reqPane').style.zIndex=655; reqLayer=L.layerGroup().addTo(map);
+  L.DomEvent.disableClickPropagation($('req-chip'));
+  if (!IS_ADMIN || !/minta=/.test(location.search)) return;
+  const text=location.search; history.replaceState(null,'',location.pathname);
+  const w=setInterval(()=>{ if (Object.keys(state.countries).length) { clearInterval(w); setTimeout(()=>addRequest(text),2500); } },800);
+});
 </script>
 </body>
 </html>

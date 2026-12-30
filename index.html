@@ -9,7 +9,7 @@
 <div id="msg">Memuat peta...</div>
 <script>
 /* halaman member = admin.html yang sama persis, dibuka dalam mode lihat saja */
-fetch('admin.html?t=' + Date.now(), { cache: 'no-store' })
+fetch('admin.html', { cache: 'no-cache' })
   .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
   .then(function (src) {
     document.open();
