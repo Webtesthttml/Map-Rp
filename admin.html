@@ -4853,5 +4853,59 @@ window.addEventListener('load',()=>{
   const w=setInterval(()=>{ if (Object.keys(state.countries).length) { clearInterval(w); setTimeout(()=>addRequest(text),2500); } },800);
 });
 </script>
+<style>
+.rb{font:12px Inter,sans-serif;color:#f3ead3}
+.rb-head{font:800 15px Cinzel,serif;color:#ffd35a;margin-bottom:2px;padding-right:14px}
+.rb-owner{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.rb-owner img,.rb-owner i{width:28px;height:18px;object-fit:cover;border-radius:2px;border:1px solid #0b0f15}
+.rb-label{display:block;font-weight:700}
+.rb select,.rb input{width:100%;margin-top:2px;background:#0b0f15;border:1px solid #8a6a1f;border-radius:6px;color:#fff;padding:6px}
+.rb-cost{display:flex;justify-content:space-between;align-items:center;margin:6px 0;padding:6px 10px;border-radius:8px;border:2px solid}
+.rb-cost b{font-size:18px}.rb-cost.ok{border-color:#22c55e;color:#86efac}.rb-cost.no{border-color:#ef4444;color:#fca5a5}
+.rb-note{margin:4px 0;color:#cbd5e1}
+.rb-go,.rb-free{width:100%;margin-top:6px;border-radius:8px;border:0;border-bottom:4px solid rgba(0,0,0,.45);font-weight:800;cursor:pointer}
+.rb-go{padding:10px;background:#a3332d;color:#fff}.rb-free{padding:6px;background:#334155;color:#ffe29a}
+.rb-go:disabled,.rb-free:disabled{opacity:.45}
+.rb-more{margin-top:8px}.rb-more label{display:block;margin-top:4px}
+</style>
+<script>
+/* ===== satu jendela wilayah, menggantikan semua versi lama ===== */
+const miniFlag=c=>{ const f=c&&flagSource(c); return hasFlag(f)?`<img src="${f.flag}" alt="">`:`<i style="background:${/^#[0-9a-f]{6}$/i.test(c?.color)?c.color:'#64748b'}"></i>`; };
+openCityPopup=function(t){
+  if (!t) return;
+  prepCities();
+  const owner=state.countries[t.ownerId], mine=localStorage.getItem('atlas_negaraku');
+  const opts=Object.values(state.countries).filter(c=>c.id!==t.ownerId).sort((a,b)=>a.name.localeCompare(b.name))
+    .map(c=>`<option value="${c.id}" ${c.id===mine?'selected':''}>${esc(c.name)}</option>`).join('');
+  const stats=CLIENT||!t.stats?'':`<details class="rb-more"><summary>Statistik</summary>${[['pop','Populasi (ribu)'],['eko','Ekonomi'],['mil','Militer'],['stab','Stabilitas']]
+    .map(([k,l])=>`<label>${l}<input type="number" value="${Number(t.stats[k])||0}" onchange="setCityStat('${t.id}','${k}',this.value)"></label>`).join('')}</details>`;
+  L.popup({closeButton:true,minWidth:230,maxWidth:270}).setLatLng([t.lat,t.lng]).setContent(`<div class="rb">
+    <div class="rb-head">${isCapital(t)?'★ ':''}${esc(t.name)}</div>
+    <div class="rb-owner">${miniFlag(owner)}<span>${esc(owner?.name||'Netral')}</span></div>
+    <label class="rb-label">${CLIENT?'Negaramu':'Penyerang'}<select id="pop-attacker"><option value="">Pilih negara...</option>${opts}</select></label>
+    <div id="rb-info"></div>
+    <button id="rb-go" class="rb-go" disabled>Pilih negara dulu</button>
+    ${CLIENT?'':'<button id="rb-free" class="rb-free" disabled>Tambah wilayah tanpa biaya</button>'}
+    ${stats}</div>`).openOn(map);
+  const sel=$('pop-attacker'), go=$('rb-go'), free=$('rb-free'), info=$('rb-info'); if (!sel||!go) return;
+  const update=()=>{
+    const a=state.countries[sel.value];
+    go.disabled=!a; if (free) free.disabled=!a;
+    if (!a) { info.innerHTML=owner&&pwOn()?`<div class="rb-note">Bertahan dengan power maksimum ${maxPower(owner).toLocaleString('id-ID')}</div>`:''; go.textContent='Pilih negara dulu'; return; }
+    const cost=pwOn()?captureCost(t,a):0, have=pwOn()?livePower(a):0, short=pwOn()&&have<cost;
+    info.innerHTML=pwOn()?`${pwBar(a)}<div class="rb-cost ${short?'no':'ok'}"><span>Biaya</span><b>${cost.toLocaleString('id-ID')}</b></div>${short?`<div class="rb-note">Power kurang, ${waitText(a,cost)}.</div>`:''}`:'';
+    go.textContent=CLIENT?'⚔️ Minta serang':'⚔️ Rebut wilayah';
+    go.disabled=!CLIENT&&short;
+  };
+  sel.addEventListener('change',()=>{ if (sel.value) localStorage.setItem('atlas_negaraku',sel.value); update(); });
+  go.addEventListener('click',()=>{
+    if (!sel.value) return;
+    if (!CLIENT) return executeCityCapture(t.id,sel.value);
+    sel.id='req-country'; sel.city=t; sel.dataset.city=t.id; sendRequest();
+  });
+  free?.addEventListener('click',()=>{ if (sel.value) freeCapture(t.id,sel.value); });
+  update();
+};
+</script>
 </body>
 </html>
