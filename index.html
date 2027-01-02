@@ -8,8 +8,8 @@
 <body style="background:#0b1120;color:#e2e8f0;font:16px sans-serif;text-align:center;padding-top:40vh">
 <div id="msg">Memuat peta...</div>
 <script>
-/* halaman member = admin.html yang sama persis, dibuka dalam mode lihat saja */
-fetch('admin.html', { cache: 'no-cache' })
+/* halaman member = control.html yang sama persis, dibuka dalam mode lihat saja */
+fetch('control.html', { cache: 'no-cache' })
   .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
   .then(function (src) {
     document.open();
